@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductAttributeValue;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\Redirect;
@@ -793,7 +794,7 @@ class AdminCatalogueTest extends TestCase
         $this->assertFalse($attribute->fresh()->is_filterable);
 
         $product = Product::factory()->create();
-        \App\Models\ProductAttributeValue::create([
+        ProductAttributeValue::create([
             'product_id' => $product->id,
             'attribute_id' => $attribute->id,
             'numeric_value' => 1000,
@@ -814,7 +815,7 @@ class AdminCatalogueTest extends TestCase
             ->delete("/admin/attributes/{$attribute->id}")
             ->assertSessionHasErrors('attribute');
 
-        \App\Models\ProductAttributeValue::query()->where('attribute_id', $attribute->id)->delete();
+        ProductAttributeValue::query()->where('attribute_id', $attribute->id)->delete();
 
         $this->actingAs($admin)
             ->delete("/admin/attributes/{$attribute->id}")
@@ -838,8 +839,17 @@ class AdminCatalogueTest extends TestCase
         $staff = User::factory()->create();
         $staff->assignRole('staff');
 
-        foreach (['/admin/products', '/admin/products/create', '/admin/categories', '/admin/categories/create', '/admin/attributes', '/admin/attributes/create', '/admin/imports'] as $url) {
+        foreach (['/admin/products', '/admin/products/create', '/admin/categories', '/admin/categories/create', '/admin/attributes', '/admin/attributes/create'] as $url) {
             $this->actingAs($staff)->get($url)->assertOk();
         }
+
+        $this->actingAs($staff)->get('/admin/imports')->assertForbidden();
+        $this->actingAs($staff)->get('/admin/imports/template')->assertForbidden();
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+
+        $this->actingAs($admin)->get('/admin/imports')->assertOk();
+        $this->actingAs($admin)->get('/admin/imports/template')->assertOk();
     }
 }

@@ -19,4 +19,27 @@ return [
         'whatsapp' => env('STOREFRONT_CONTACT_WHATSAPP') ?: null,
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Cart
+    |--------------------------------------------------------------------------
+    */
+
+    'cart' => [
+        'max_quantity_per_line' => (int) env('STOREFRONT_CART_MAX_QUANTITY', 10),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Checkout
+    |--------------------------------------------------------------------------
+    */
+
+    'checkout' => [
+        // How long stock stays reserved while an order awaits payment.
+        'reservation_minutes' => (int) env('CHECKOUT_RESERVATION_MINUTES', 30),
+        // Lifetime of the signed confirmation link emailed to guests.
+        'guest_link_days' => (int) env('CHECKOUT_GUEST_LINK_DAYS', 30),
+    ],
+
 ];

@@ -41,6 +41,7 @@ const adminNav: Array<{
     label: string;
     icon: typeof LayoutDashboard;
     href?: string;
+    permission?: string;
     soon?: boolean;
 }> = [
     {
@@ -55,7 +56,13 @@ const adminNav: Array<{
         icon: Package,
         href: '/admin/products',
     },
-    { key: 'orders', label: 'Orders', icon: ReceiptText, soon: true },
+    {
+        key: 'orders',
+        label: 'Orders',
+        icon: ReceiptText,
+        href: '/admin/orders',
+        permission: 'orders.view',
+    },
     { key: 'customers', label: 'Customers', icon: Users, soon: true },
     { key: 'content', label: 'Content', icon: PenLine, soon: true },
     {
@@ -64,7 +71,13 @@ const adminNav: Array<{
         icon: MessageSquareText,
         soon: true,
     },
-    { key: 'settings', label: 'Settings', icon: Settings, soon: true },
+    {
+        key: 'settings',
+        label: 'Settings',
+        icon: Settings,
+        href: '/admin/settings',
+        permission: 'settings.manage',
+    },
 ];
 
 const catalogueNav: Array<{
@@ -172,94 +185,106 @@ function SidebarBody({
                     Workspace
                 </p>
                 <ul className="grid gap-1">
-                    {adminNav.map((item) => {
-                        const isActive = item.key === active;
-                        const Icon = item.icon;
+                    {adminNav
+                        .filter(
+                            (item) => !item.permission || can(item.permission),
+                        )
+                        .map((item) => {
+                            const isActive = item.key === active;
+                            const Icon = item.icon;
 
-                        if (item.soon) {
+                            if (item.soon) {
+                                return (
+                                    <li key={item.key}>
+                                        <span className="flex cursor-default items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-white/45">
+                                            <span className="inline-flex items-center gap-2.5">
+                                                <Icon
+                                                    aria-hidden="true"
+                                                    className="size-4"
+                                                />
+                                                {item.label}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 font-mono text-[9.5px] tracking-wider text-white/35 uppercase">
+                                                <LockKeyhole
+                                                    aria-hidden="true"
+                                                    className="size-3"
+                                                />
+                                                Soon
+                                            </span>
+                                        </span>
+                                    </li>
+                                );
+                            }
+
                             return (
                                 <li key={item.key}>
-                                    <span className="flex cursor-default items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-white/45">
-                                        <span className="inline-flex items-center gap-2.5">
-                                            <Icon
-                                                aria-hidden="true"
-                                                className="size-4"
-                                            />
-                                            {item.label}
-                                        </span>
-                                        <span className="inline-flex items-center gap-1 font-mono text-[9.5px] tracking-wider text-white/35 uppercase">
-                                            <LockKeyhole
-                                                aria-hidden="true"
-                                                className="size-3"
-                                            />
-                                            Soon
-                                        </span>
-                                    </span>
+                                    <Link
+                                        href={item.href ?? '/admin'}
+                                        onClick={onNavigate}
+                                        aria-current={
+                                            isActive ? 'page' : undefined
+                                        }
+                                        className={[
+                                            'flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors',
+                                            isActive
+                                                ? 'bg-electric-500 text-white shadow-glow'
+                                                : 'text-white/70 hover:bg-white/5 hover:text-white',
+                                        ].join(' ')}
+                                    >
+                                        <Icon
+                                            aria-hidden="true"
+                                            className="size-4"
+                                        />
+                                        {item.label}
+                                    </Link>
+                                    {item.key === 'catalogue' &&
+                                        active === 'catalogue' && (
+                                            <ul className="mt-1 mb-2 ml-[1.15rem] grid gap-0.5 border-l border-white/12 pl-3">
+                                                {catalogueNav
+                                                    .filter((entry) =>
+                                                        can(entry.permission),
+                                                    )
+                                                    .map((entry) => {
+                                                        const entryActive =
+                                                            entry.match(
+                                                                pathname,
+                                                            );
+
+                                                        return (
+                                                            <li
+                                                                key={entry.href}
+                                                            >
+                                                                <Link
+                                                                    href={
+                                                                        entry.href
+                                                                    }
+                                                                    onClick={
+                                                                        onNavigate
+                                                                    }
+                                                                    aria-current={
+                                                                        entryActive
+                                                                            ? 'page'
+                                                                            : undefined
+                                                                    }
+                                                                    className={[
+                                                                        'block rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors',
+                                                                        entryActive
+                                                                            ? 'bg-white/10 text-white'
+                                                                            : 'text-white/55 hover:bg-white/5 hover:text-white',
+                                                                    ].join(' ')}
+                                                                >
+                                                                    {
+                                                                        entry.label
+                                                                    }
+                                                                </Link>
+                                                            </li>
+                                                        );
+                                                    })}
+                                            </ul>
+                                        )}
                                 </li>
                             );
-                        }
-
-                        return (
-                            <li key={item.key}>
-                                <Link
-                                    href={item.href ?? '/admin'}
-                                    onClick={onNavigate}
-                                    aria-current={isActive ? 'page' : undefined}
-                                    className={[
-                                        'flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors',
-                                        isActive
-                                            ? 'bg-electric-500 text-white shadow-glow'
-                                            : 'text-white/70 hover:bg-white/5 hover:text-white',
-                                    ].join(' ')}
-                                >
-                                    <Icon
-                                        aria-hidden="true"
-                                        className="size-4"
-                                    />
-                                    {item.label}
-                                </Link>
-                                {item.key === 'catalogue' &&
-                                    active === 'catalogue' && (
-                                        <ul className="mt-1 mb-2 ml-[1.15rem] grid gap-0.5 border-l border-white/12 pl-3">
-                                            {catalogueNav
-                                                .filter((entry) =>
-                                                    can(entry.permission),
-                                                )
-                                                .map((entry) => {
-                                                    const entryActive =
-                                                        entry.match(pathname);
-
-                                                    return (
-                                                        <li key={entry.href}>
-                                                            <Link
-                                                                href={
-                                                                    entry.href
-                                                                }
-                                                                onClick={
-                                                                    onNavigate
-                                                                }
-                                                                aria-current={
-                                                                    entryActive
-                                                                        ? 'page'
-                                                                        : undefined
-                                                                }
-                                                                className={[
-                                                                    'block rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors',
-                                                                    entryActive
-                                                                        ? 'bg-white/10 text-white'
-                                                                        : 'text-white/55 hover:bg-white/5 hover:text-white',
-                                                                ].join(' ')}
-                                                            >
-                                                                {entry.label}
-                                                            </Link>
-                                                        </li>
-                                                    );
-                                                })}
-                                        </ul>
-                                    )}
-                            </li>
-                        );
-                    })}
+                        })}
                 </ul>
             </nav>
 

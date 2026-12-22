@@ -1,3 +1,5 @@
+import type { ProductImagePayload } from '@/types/catalogue';
+
 export interface AuthUser {
     id: number;
     name: string;
@@ -14,8 +16,41 @@ export interface FlashMessages {
     info?: string | null;
 }
 
-export interface CartSummary {
+export type CartIssue =
+    'unavailable' | 'out_of_stock' | 'insufficient_stock' | 'quantity_limit';
+
+export interface CartLine {
+    id: number;
+    variant_id: number;
+    product_id: number;
+    product_name: string;
+    product_url: string;
+    variant_name: string | null;
+    sku: string;
+    image: ProductImagePayload | null;
+    unit_price: number;
+    unit_price_label: string;
+    compare_at_price: number | null;
+    quantity: number;
+    line_total: number;
+    line_total_label: string;
+    stock: number;
+    max_quantity: number;
+    available: boolean;
+    issue: CartIssue | null;
+    issue_message: string | null;
+}
+
+export interface CartSnapshot {
+    items: CartLine[];
     count: number;
+    item_count: number;
+    line_count: number;
+    subtotal: number;
+    subtotal_label: string;
+    currency: string;
+    max_quantity: number;
+    has_issues: boolean;
 }
 
 export interface StorefrontContact {
@@ -40,7 +75,7 @@ export interface SharedPageProps {
         user: AuthUser | null;
     };
     flash: FlashMessages;
-    cart: CartSummary;
+    cart: CartSnapshot;
     storefront: StorefrontShared;
 }
 

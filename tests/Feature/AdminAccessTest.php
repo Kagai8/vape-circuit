@@ -41,12 +41,12 @@ class AdminAccessTest extends TestCase
             $this->assertTrue($staff->hasPermissionTo($permission));
         }
 
-        foreach (['content.manage', 'settings.manage', 'staff.manage'] as $restricted) {
+        foreach (['content.manage', 'settings.manage', 'staff.manage', 'products.import'] as $restricted) {
             $this->assertFalse($staff->hasPermissionTo($restricted));
         }
 
         $this->assertCount(15, RolesAndPermissionsSeeder::PERMISSIONS);
-        $this->assertCount(12, RolesAndPermissionsSeeder::STAFF_PERMISSIONS);
+        $this->assertCount(11, RolesAndPermissionsSeeder::STAFF_PERMISSIONS);
     }
 
     public function test_guests_are_redirected_from_the_admin_workspace(): void

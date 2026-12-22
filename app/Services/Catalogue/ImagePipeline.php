@@ -5,6 +5,7 @@ namespace App\Services\Catalogue;
 use App\Support\CatalogueMedia;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
@@ -25,7 +26,7 @@ class ImagePipeline
 
     public function disk(): Filesystem
     {
-        return \Illuminate\Support\Facades\Storage::disk(CatalogueMedia::disk());
+        return Storage::disk(CatalogueMedia::disk());
     }
 
     /**

@@ -3,6 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Services\Cart\CartManager;
+use App\Services\Cart\CartService;
+use App\Services\Settings\StoreSettings;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -16,6 +19,12 @@ class HandleInertiaRequests extends Middleware
      * @var string
      */
     protected $rootView = 'app';
+
+    public function __construct(
+        private readonly CartManager $carts,
+        private readonly CartService $cartService,
+        private readonly StoreSettings $settings,
+    ) {}
 
     /**
      * Determines the current asset version.
@@ -70,12 +79,12 @@ class HandleInertiaRequests extends Middleware
                 'warning' => $session?->get('warning'),
                 'info' => $session?->get('info'),
             ],
-            'cart' => [
-                'count' => 0,
-            ],
+            'cart' => $session === null
+                ? $this->cartService->snapshot(null)
+                : $this->cartService->snapshot($this->carts->current($request)),
             'storefront' => [
                 'announcement' => null,
-                'contact' => config('storefront.contact'),
+                'contact' => $this->settings->contact(),
             ],
         ];
     }

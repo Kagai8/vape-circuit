@@ -13,6 +13,7 @@ class ProductOptionValue extends Model
 {
     /** @use HasFactory<ProductOptionValueFactory> */
     use HasFactory;
+
     protected function casts(): array
     {
         return [

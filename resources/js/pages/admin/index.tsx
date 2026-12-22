@@ -44,8 +44,9 @@ const modules: Array<{
     },
     {
         title: 'Orders & delivery',
-        copy: 'The order pipeline, status updates and Uber Direct delivery booking and tracking.',
+        copy: 'Orders, payment status, manual refunds, status history and delivery details.',
         icon: ReceiptText,
+        href: '/admin/orders',
     },
     {
         title: 'Customers',
@@ -239,7 +240,7 @@ export default function AdminIndex({ access }: AdminIndexProps) {
                             </p>
                         </div>
                         <Badge variant="soft" className="hidden sm:inline-flex">
-                            Phase 2 catalogue live
+                            Phase 4 orders & payments live
                         </Badge>
                     </div>
 

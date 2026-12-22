@@ -1,3 +1,4 @@
+import { CartDrawer } from '@/components/storefront/cart-drawer';
 import { Footer } from '@/components/storefront/footer';
 import { defaultNavItems, Header } from '@/components/storefront/header';
 import type { NavItem } from '@/types';
@@ -29,6 +30,7 @@ export default function StorefrontLayout({
                 {children}
             </main>
             {showFooter && <Footer />}
+            <CartDrawer />
         </div>
     );
 }

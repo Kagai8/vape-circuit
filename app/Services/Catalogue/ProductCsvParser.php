@@ -230,6 +230,7 @@ class ProductCsvParser
 
                 if ($current !== null && $current !== '' && mb_strtolower((string) $current) !== mb_strtolower($value)) {
                     $errors[] = $this->error($rowNumber, $field, 'Conflicts with an earlier row for this product.');
+
                     continue;
                 }
 
@@ -277,6 +278,7 @@ class ProductCsvParser
                 if ($name === '' || $value === '') {
                     $errors[] = $this->error($rowNumber, "option_{$optionIndex}_name", 'Both option name and option value are required.');
                     $optionsValid = false;
+
                     continue;
                 }
 
@@ -285,6 +287,7 @@ class ProductCsvParser
                 if (isset($rowOptionNames[$lowerName])) {
                     $errors[] = $this->error($rowNumber, "option_{$optionIndex}_name", 'Option group names must be unique within a row.');
                     $optionsValid = false;
+
                     continue;
                 }
 
@@ -415,6 +418,7 @@ class ProductCsvParser
 
                     if (! preg_match('#^https?://#i', $url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
                         $errors[] = $this->error($rowNumber, 'image_urls', "Invalid image URL: {$url}");
+
                         continue;
                     }
 

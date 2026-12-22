@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Services\Catalogue\ImagePipeline;
+use App\Support\CatalogueMedia;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -326,7 +327,7 @@ class CategoryController extends Controller
             return null;
         }
 
-        $urls = \App\Support\CatalogueMedia::derivatives($category->image_path);
+        $urls = CatalogueMedia::derivatives($category->image_path);
 
         return [
             'id' => null,

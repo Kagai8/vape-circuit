@@ -6,13 +6,14 @@ import {
     SheetHeader,
     SheetTitle,
 } from '@/components/ui/sheet';
-import type { AuthUser, NavItem } from '@/types';
-import { Link, router } from '@inertiajs/react';
+import type { AuthUser, NavItem, SharedPageProps } from '@/types';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowUpRight,
     LayoutDashboard,
     LogOut,
     ShieldCheck,
+    ShoppingBag,
 } from 'lucide-react';
 
 interface MobileMenuProps {
@@ -30,6 +31,8 @@ export function MobileMenu({
     user,
     shopHref = '/#shop',
 }: MobileMenuProps) {
+    const cart = usePage<SharedPageProps>().props.cart;
+    const cartCount = cart?.count ?? 0;
     const isStaff = user?.roles.some((role) =>
         ['admin', 'staff'].includes(role),
     );
@@ -78,6 +81,28 @@ export function MobileMenu({
                     </nav>
 
                     <div className="mt-auto space-y-3 border-t border-[rgba(11,30,53,0.12)] pt-6">
+                        <Link
+                            href="/cart"
+                            onClick={close}
+                            className="flex w-full items-center justify-between rounded-full border border-[rgba(11,30,53,0.16)] px-5 py-3 text-sm font-medium text-[#0B1E35] transition-colors hover:border-[#0B66FF] hover:text-[#0B66FF]"
+                        >
+                            <span className="inline-flex items-center gap-2">
+                                <ShoppingBag
+                                    aria-hidden="true"
+                                    className="size-4"
+                                />
+                                Cart
+                                {cartCount > 0 && (
+                                    <span className="vc-mobile-cart-count">
+                                        {cartCount}
+                                    </span>
+                                )}
+                            </span>
+                            <ArrowUpRight
+                                aria-hidden="true"
+                                className="size-4"
+                            />
+                        </Link>
                         {user ? (
                             <>
                                 <div className="vc-mobile-note">

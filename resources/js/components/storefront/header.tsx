@@ -1,9 +1,37 @@
 import { BrandLockup } from '@/components/brand/brand-logo';
 import { AccountMenu } from '@/components/storefront/account-menu';
+import { useCartUI } from '@/components/storefront/cart-context';
 import { MobileMenu } from '@/components/storefront/mobile-menu';
 import type { NavItem, SharedPageProps } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
+import { ShoppingBag } from 'lucide-react';
 import { useEffect, useState } from 'react';
+
+function CartButton() {
+    const { openCart } = useCartUI();
+    const cart = usePage<SharedPageProps>().props.cart;
+    const count = cart?.count ?? 0;
+
+    return (
+        <button
+            type="button"
+            className="vc-cart-btn"
+            onClick={openCart}
+            aria-label={
+                count > 0
+                    ? `Open cart, ${count} ${count === 1 ? 'item' : 'items'}`
+                    : 'Open cart'
+            }
+        >
+            <ShoppingBag aria-hidden="true" className="size-[18px]" />
+            {count > 0 && (
+                <span className="vc-cart-count" aria-hidden="true">
+                    {count > 99 ? '99+' : count}
+                </span>
+            )}
+        </button>
+    );
+}
 
 export const defaultNavItems: NavItem[] = [
     { label: 'Shop', href: '/shop' },
@@ -102,6 +130,7 @@ export function Header({
                                 Shop now
                             </Link>
                         )}
+                        <CartButton />
                         {user && <AccountMenu user={user} />}
                     </div>
                 </div>

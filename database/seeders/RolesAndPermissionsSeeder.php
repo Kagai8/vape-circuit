@@ -39,7 +39,6 @@ class RolesAndPermissionsSeeder extends Seeder
         'categories.manage',
         'products.view',
         'products.manage',
-        'products.import',
         'stock.adjust',
         'orders.view',
         'orders.manage',

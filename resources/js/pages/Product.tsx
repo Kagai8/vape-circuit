@@ -1,5 +1,7 @@
 import { SeoHead } from '@/components/seo-head';
+import { useCartUI } from '@/components/storefront/cart-context';
 import { ProductImage } from '@/components/storefront/product-image';
+import { Spinner } from '@/components/ui/spinner';
 import StorefrontLayout from '@/layouts/storefront-layout';
 import type { SharedPageProps } from '@/types';
 import type {
@@ -7,9 +9,10 @@ import type {
     ProductVariantPayload,
     SeoPayload,
 } from '@/types/catalogue';
-import { Link, usePage } from '@inertiajs/react';
-import { Check, ImageOff, PackageX } from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { Check, ImageOff, PackageX, ShoppingBag } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 
 interface ProductPageProps {
     product: ProductDetail;
@@ -87,10 +90,12 @@ function descriptionParagraphs(description: string | null): string[] {
 export default function Product({ product, seo }: ProductPageProps) {
     const { storefront } = usePage<SharedPageProps>().props;
     const contactEmail = storefront.contact.email;
+    const { openCart } = useCartUI();
 
     const [selection, setSelection] = useState<Record<string, number>>(() =>
         initialSelection(product),
     );
+    const [adding, setAdding] = useState(false);
     const [activeImageId, setActiveImageId] = useState<number | null>(
         product.images[0]?.id ?? null,
     );
@@ -130,6 +135,31 @@ export default function Product({ product, seo }: ProductPageProps) {
 
     const inStock = variant?.in_stock ?? false;
     const lowStock = inStock && variant != null && variant.stock <= 5;
+    const canAdd = variant != null && inStock && variant.is_active;
+    const addToCart = () => {
+        if (!variant || !canAdd || adding) {
+            return;
+        }
+
+        setAdding(true);
+        router.post(
+            '/cart',
+            { variant_id: variant.id, quantity: 1 },
+            {
+                preserveScroll: true,
+                onSuccess: () => openCart(),
+                onError: (errors) =>
+                    toast.error(
+                        errors.cart ??
+                            errors.variant_id ??
+                            errors.quantity ??
+                            Object.values(errors)[0] ??
+                            'Could not add this item to your cart.',
+                    ),
+                onFinish: () => setAdding(false),
+            },
+        );
+    };
     const stockLabel =
         variant == null
             ? 'Unavailable'
@@ -364,16 +394,31 @@ export default function Product({ product, seo }: ProductPageProps) {
                                 <button
                                     type="button"
                                     className="vc-pdp-cta"
-                                    disabled
-                                    aria-disabled="true"
-                                    title="Add to cart arrives in Phase 3"
+                                    disabled={!canAdd || adding}
+                                    aria-disabled={!canAdd || adding}
+                                    onClick={addToCart}
                                 >
-                                    {variant && !inStock
-                                        ? 'Out of stock'
-                                        : 'Add to cart — arriving in Phase 3'}
+                                    {adding ? (
+                                        <>
+                                            <Spinner />
+                                            Adding…
+                                        </>
+                                    ) : variant == null ? (
+                                        'Select options'
+                                    ) : !canAdd ? (
+                                        'Out of stock'
+                                    ) : (
+                                        <>
+                                            Add to cart
+                                            <ShoppingBag
+                                                aria-hidden="true"
+                                                className="size-4"
+                                            />
+                                        </>
+                                    )}
                                 </button>
                                 <a className="vc-ghost" href={enquiryHref}>
-                                    Email us to order this →
+                                    Questions? Email us →
                                 </a>
                             </div>
 

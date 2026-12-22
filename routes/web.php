@@ -4,12 +4,18 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Admin\AttributeController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\ImportController;
+use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\ProductImageController;
+use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\StockController;
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\CartController;
+use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MediaController;
+use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ShopController;
 use Illuminate\Support\Facades\Route;
@@ -21,6 +27,22 @@ Route::get('/shop/{parent}/{child}', [ShopController::class, 'subcategory'])->na
 Route::get('/products/{slug}', [ProductController::class, 'show'])->name('products.show');
 Route::get('/media/{path}', MediaController::class)->where('path', '.*')->name('media');
 
+Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
+Route::post('/cart', [CartController::class, 'store'])->middleware('throttle:60,1')->name('cart.store');
+Route::patch('/cart/items/{cartItem}', [CartController::class, 'update'])->middleware('throttle:60,1')->name('cart.items.update');
+Route::delete('/cart/items/{cartItem}', [CartController::class, 'destroy'])->middleware('throttle:60,1')->name('cart.items.destroy');
+Route::delete('/cart', [CartController::class, 'clear'])->middleware('throttle:30,1')->name('cart.clear');
+
+Route::get('/checkout', [CheckoutController::class, 'index'])->name('checkout.index');
+Route::post('/checkout/quote', [CheckoutController::class, 'quote'])->middleware('throttle:30,1')->name('checkout.quote');
+Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:20,1')->name('checkout.store');
+Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
+Route::post('/orders/{order}/pay', [PaymentController::class, 'pay'])->middleware('throttle:20,1')->name('orders.pay');
+Route::get('/payments/callback/{provider}', [PaymentController::class, 'callback'])->name('payments.callback');
+Route::post('/payments/webhook/{provider}', [PaymentController::class, 'webhook'])->name('payments.webhook');
+Route::get('/payments/fake/checkout/{reference}', [PaymentController::class, 'fakeCheckout'])->name('payments.fake.checkout');
+Route::post('/payments/fake/checkout/{reference}', [PaymentController::class, 'fakeCheckoutSubmit'])->middleware('throttle:30,1')->name('payments.fake.checkout.submit');
+
 Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/account', AccountController::class)->name('account');
 });
@@ -29,6 +51,17 @@ Route::middleware(['auth', 'verified', 'role:admin|staff'])->group(function (): 
     Route::get('/admin', AdminController::class)->name('admin.dashboard');
 
     Route::prefix('admin')->name('admin.')->group(function (): void {
+        Route::middleware('permission:orders.view')->group(function (): void {
+            Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
+            Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
+        });
+
+        Route::middleware('permission:orders.manage')->group(function (): void {
+            Route::post('/orders/{order}/cancel', [AdminOrderController::class, 'cancel'])->name('orders.cancel');
+            Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
+            Route::post('/orders/{order}/refund', [AdminOrderController::class, 'refund'])->name('orders.refund');
+        });
+
         Route::middleware('permission:products.view')->group(function (): void {
             Route::get('/products', [AdminProductController::class, 'index'])->name('products.index');
         });
@@ -81,6 +114,11 @@ Route::middleware(['auth', 'verified', 'role:admin|staff'])->group(function (): 
             Route::post('/imports/preview', [ImportController::class, 'preview'])->name('imports.preview');
             Route::post('/imports/{import}/run', [ImportController::class, 'run'])->name('imports.run');
             Route::get('/imports/{import}/errors', [ImportController::class, 'errors'])->name('imports.errors');
+        });
+
+        Route::middleware('permission:settings.manage')->group(function (): void {
+            Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
+            Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
         });
     });
 });

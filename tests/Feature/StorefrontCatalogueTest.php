@@ -9,7 +9,6 @@ use App\Models\ProductAttributeValue;
 use App\Models\ProductOptionGroup;
 use App\Models\ProductOptionValue;
 use App\Models\ProductVariant;
-use App\Models\Redirect;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -227,15 +226,15 @@ class StorefrontCatalogueTest extends TestCase
 
         $core = $this->productWithVariants($category, 'Solstice Ceramic Pod Kit', [
             ['price' => 2500, 'stock' => 4, 'sku' => 'SLS-KIT-001'],
-        ], ['description' => 'A pocket-friendly device with a smooth ceramic coil.']);
+        ], ['description' => 'A pocket-friendly device with a smooth ceramic coil.', 'short_description' => 'Pocket-friendly device for daily use.']);
 
         $mango = $this->productWithVariants($category, 'Mango Ice E-Liquid', [
             ['price' => 1200, 'stock' => 7, 'sku' => 'LIQ-MANGO-30'],
-        ], ['description' => 'Chilled tropical mango blend.']);
+        ], ['description' => 'Chilled tropical mango blend.', 'short_description' => 'Chilled fruit blend for all-day vaping.']);
 
         $this->productWithVariants($category, 'Unrelated Charger', [
             ['price' => 900, 'stock' => 2, 'sku' => 'CHG-USB-01'],
-        ], ['description' => 'A simple charging cable.']);
+        ], ['description' => 'A simple charging cable.', 'short_description' => 'Charging cable for desk or travel.']);
 
         $search = function (string $q): array {
             $response = $this->get('/shop?q='.urlencode($q));
@@ -502,7 +501,7 @@ class StorefrontCatalogueTest extends TestCase
 
         $this->get('/products/nebula-core-pod-kit')
             ->assertOk()
-            ->assertInertia(function (Assert $page) use ($product, $smallBlue, $largeBlue, $size, $colour, $small, $large, $blue, $red): void {
+            ->assertInertia(function (Assert $page) use ($smallBlue, $largeBlue, $size, $colour, $small, $large, $blue, $red): void {
                 $page->component('Product');
 
                 $props = $page->toArray()['props'];

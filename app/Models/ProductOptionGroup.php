@@ -14,6 +14,7 @@ class ProductOptionGroup extends Model
 {
     /** @use HasFactory<ProductOptionGroupFactory> */
     use HasFactory;
+
     protected function casts(): array
     {
         return [
