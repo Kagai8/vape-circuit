@@ -1,0 +1,363 @@
+import { ProductImage } from '@/components/storefront/product-image';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import AdminLayout from '@/layouts/admin-layout';
+import type { Paginated, ProductImagePayload } from '@/types/catalogue';
+import { Link, router } from '@inertiajs/react';
+import {
+    ExternalLink,
+    Package,
+    Pencil,
+    Plus,
+    Search,
+    Star,
+} from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+
+interface AdminProductRow {
+    id: number;
+    name: string;
+    slug: string;
+    url: string;
+    status: string;
+    is_featured: boolean;
+    category: { id: number; name: string } | null;
+    price_label: string;
+    variants_count: number;
+    total_stock: number;
+    image: ProductImagePayload | null;
+    updated_at: string | null;
+}
+
+interface ProductsIndexProps {
+    products: Paginated<AdminProductRow>;
+    filters: {
+        q: string;
+        status: string | null;
+        category: number | null;
+    };
+    categories: Array<{ id: number; label: string; is_active: boolean }>;
+    statuses: string[];
+}
+
+const selectClass =
+    'h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink transition-colors focus-visible:border-electric-500 focus-visible:ring-4 focus-visible:ring-electric-500/12 focus-visible:outline-none';
+
+export default function ProductsIndex({
+    products,
+    filters,
+    categories,
+    statuses,
+}: ProductsIndexProps) {
+    const [q, setQ] = useState(filters.q ?? '');
+    const [status, setStatus] = useState(filters.status ?? '');
+    const [category, setCategory] = useState(
+        filters.category != null ? String(filters.category) : '',
+    );
+
+    const apply = (event?: FormEvent) => {
+        event?.preventDefault();
+        const query: Record<string, string> = {};
+
+        if (q.trim() !== '') {
+            query.q = q.trim();
+        }
+
+        if (status !== '') {
+            query.status = status;
+        }
+
+        if (category !== '') {
+            query.category = category;
+        }
+
+        router.get('/admin/products', query, {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+        });
+    };
+
+    const reset = () => {
+        setQ('');
+        setStatus('');
+        setCategory('');
+        router.get('/admin/products', {}, { replace: true });
+    };
+
+    const hasFilters =
+        filters.q !== '' ||
+        filters.status !== null ||
+        filters.category !== null;
+
+    return (
+        <AdminLayout
+            title="Products"
+            description="Every product in the catalogue, with its variants, stock and storefront status."
+            active="catalogue"
+        >
+            <div className="grid gap-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <form
+                        onSubmit={apply}
+                        className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center"
+                    >
+                        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+                            <Search
+                                aria-hidden="true"
+                                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
+                            />
+                            <Input
+                                value={q}
+                                onChange={(event) => setQ(event.target.value)}
+                                placeholder="Search name, slug or SKU"
+                                aria-label="Search products"
+                                className="pl-10"
+                            />
+                        </div>
+                        <label className="sr-only" htmlFor="filter-status">
+                            Status
+                        </label>
+                        <select
+                            id="filter-status"
+                            value={status}
+                            onChange={(event) => setStatus(event.target.value)}
+                            className={`${selectClass} sm:w-40`}
+                        >
+                            <option value="">All statuses</option>
+                            {statuses.map((value) => (
+                                <option key={value} value={value}>
+                                    {value === 'published'
+                                        ? 'Published'
+                                        : 'Draft'}
+                                </option>
+                            ))}
+                        </select>
+                        <label className="sr-only" htmlFor="filter-category">
+                            Category
+                        </label>
+                        <select
+                            id="filter-category"
+                            value={category}
+                            onChange={(event) =>
+                                setCategory(event.target.value)
+                            }
+                            className={`${selectClass} sm:w-56`}
+                        >
+                            <option value="">All categories</option>
+                            {categories.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                    {item.label}
+                                    {item.is_active ? '' : ' (hidden)'}
+                                </option>
+                            ))}
+                        </select>
+                        <div className="flex items-center gap-2">
+                            <Button type="submit" size="sm" variant="secondary">
+                                Filter
+                            </Button>
+                            {hasFilters && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={reset}
+                                >
+                                    Clear
+                                </Button>
+                            )}
+                        </div>
+                    </form>
+
+                    <Button asChild size="sm">
+                        <Link href="/admin/products/create">
+                            <Plus aria-hidden="true" />
+                            New product
+                        </Link>
+                    </Button>
+                </div>
+
+                <p className="text-sm text-muted">
+                    {products.total === 0 ? (
+                        'No products found.'
+                    ) : (
+                        <>
+                            Showing{' '}
+                            <span className="font-semibold text-ink">
+                                {products.from}–{products.to}
+                            </span>{' '}
+                            of{' '}
+                            <span className="font-semibold text-ink">
+                                {products.total}
+                            </span>{' '}
+                            products
+                        </>
+                    )}
+                </p>
+
+                {products.data.length === 0 ? (
+                    <EmptyState
+                        icon={Package}
+                        title="No products here yet"
+                        description="Create a product with variants, or bring a batch in through CSV import."
+                        action={
+                            <Button asChild size="sm">
+                                <Link href="/admin/products/create">
+                                    <Plus aria-hidden="true" />
+                                    New product
+                                </Link>
+                            </Button>
+                        }
+                    />
+                ) : (
+                    <Card className="overflow-hidden">
+                        <Table>
+                            <TableHeader>
+                                <TableRow className="hover:bg-transparent">
+                                    <TableHead className="pl-5">
+                                        Product
+                                    </TableHead>
+                                    <TableHead className="hidden md:table-cell">
+                                        Category
+                                    </TableHead>
+                                    <TableHead>Price</TableHead>
+                                    <TableHead className="hidden sm:table-cell">
+                                        Variants
+                                    </TableHead>
+                                    <TableHead>Stock</TableHead>
+                                    <TableHead>Status</TableHead>
+                                    <TableHead className="hidden lg:table-cell">
+                                        Updated
+                                    </TableHead>
+                                    <TableHead className="pr-5 text-right">
+                                        Actions
+                                    </TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {products.data.map((product) => (
+                                    <TableRow key={product.id}>
+                                        <TableCell className="pl-5">
+                                            <div className="flex items-center gap-3">
+                                                <span className="size-12 shrink-0 overflow-hidden rounded-lg border border-line bg-surface-subtle">
+                                                    <ProductImage
+                                                        image={product.image}
+                                                        sizes="48px"
+                                                        fallbackAlt={
+                                                            product.name
+                                                        }
+                                                    />
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                                                        <span className="truncate">
+                                                            {product.name}
+                                                        </span>
+                                                        {product.is_featured && (
+                                                            <Star
+                                                                aria-label="Featured"
+                                                                className="size-3.5 shrink-0 fill-warning-500 text-warning-500"
+                                                            />
+                                                        )}
+                                                    </p>
+                                                    <p className="truncate font-mono text-[11px] text-muted">
+                                                        /{product.slug}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="hidden text-[13px] md:table-cell">
+                                            {product.category?.name ?? '—'}
+                                        </TableCell>
+                                        <TableCell className="text-[13px] whitespace-nowrap text-ink">
+                                            {product.price_label}
+                                        </TableCell>
+                                        <TableCell className="hidden text-[13px] sm:table-cell">
+                                            {product.variants_count}
+                                        </TableCell>
+                                        <TableCell>
+                                            <Badge
+                                                variant={
+                                                    product.total_stock > 0
+                                                        ? 'success'
+                                                        : 'danger'
+                                                }
+                                            >
+                                                {product.total_stock > 0
+                                                    ? `${product.total_stock} in stock`
+                                                    : 'Out of stock'}
+                                            </Badge>
+                                        </TableCell>
+                                        <TableCell>
+                                            <Badge
+                                                variant={
+                                                    product.status ===
+                                                    'published'
+                                                        ? 'brand'
+                                                        : 'soft'
+                                                }
+                                                className="capitalize"
+                                            >
+                                                {product.status}
+                                            </Badge>
+                                        </TableCell>
+                                        <TableCell className="hidden text-[12.5px] whitespace-nowrap text-muted lg:table-cell">
+                                            {product.updated_at ?? '—'}
+                                        </TableCell>
+                                        <TableCell className="pr-5 text-right">
+                                            <div className="inline-flex items-center gap-1.5">
+                                                <Button
+                                                    asChild
+                                                    size="icon-sm"
+                                                    variant="outline"
+                                                    aria-label={`View ${product.name} in storefront`}
+                                                >
+                                                    <Link href={product.url}>
+                                                        <ExternalLink aria-hidden="true" />
+                                                    </Link>
+                                                </Button>
+                                                <Button
+                                                    asChild
+                                                    size="sm"
+                                                    variant="secondary"
+                                                >
+                                                    <Link
+                                                        href={`/admin/products/${product.id}/edit`}
+                                                    >
+                                                        <Pencil aria-hidden="true" />
+                                                        Edit
+                                                    </Link>
+                                                </Button>
+                                            </div>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </Card>
+                )}
+
+                <Pagination
+                    currentPage={products.current_page}
+                    lastPage={products.last_page}
+                    hrefForPage={(page) =>
+                        products.links[page]?.url ??
+                        `/admin/products?page=${page}`
+                    }
+                />
+            </div>
+        </AdminLayout>
+    );
+}

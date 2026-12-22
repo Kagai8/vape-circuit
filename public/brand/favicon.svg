@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vape Circuit">
+  <title>Vape Circuit</title>
+  <rect width="64" height="64" rx="14" fill="#0B66FF"/>
+  <g transform="translate(6.7476 11.8154) scale(0.08663)" fill="#FFFFFF">
+    <path d="M26 117 H163 L281 342 L502 33 H557 L274 433 H198 Z"/>
+    <path d="M402 33 H468 L285 292 L254 240 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,138 @@
+# Local Docker stack: one command, no host PHP/Postgres dependencies.
+#
+#   docker compose up -d --build
+#
+# Local only. This file is never used in production — a live deployment sets the
+# same variables in the platform dashboard and points DB_* at a managed Postgres.
+
+name: vape-circuit
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vape-circuit
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: secret
+      # Postgres 18 images default PGDATA to /var/lib/postgresql/18/docker.
+      # Pinned here so the volume below is the one that actually persists.
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # First-boot init creates the dedicated PHPUnit database
+      # "vape-circuit-testing" alongside the development database.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventory -d vape-circuit"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    ports:
+      # 5435 on the host: fresh port alongside the other local stacks.
+      - "5435:5432"
+
+  mailpit:
+    # Catches every email the app sends. Web inbox: http://localhost:8027
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8027:8025"
+
+  app:
+    build:
+      context: .
+    # Tagged so the worker services below can reuse the built image instead of
+    # compiling PHP twice. Never pushed; local only.
+    image: vape-circuit-app:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      # Overrides .env.docker. Kept literal (no ${...}) so the project's own
+      # .env can never leak into this stack through compose interpolation.
+      PORT: "8080"
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:8100
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: vape-circuit
+      DB_USERNAME: inventory
+      DB_PASSWORD: secret
+    ports:
+      # Host 8100 -> container 8080.
+      - "8100:8080"
+    volumes:
+      # Uploaded product/brand media survives a down/up.
+      - storage-public:/var/www/html/storage/app/public
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/up || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  # Processes emails/queued jobs. No published port and no migrations: the web
+  # container owns the schema, SKIP_MIGRATE stops both workers racing it.
+  queue:
+    image: vape-circuit-app:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: vape-circuit
+      DB_USERNAME: inventory
+      DB_PASSWORD: secret
+      SKIP_MIGRATE: "true"
+      SKIP_CACHE: "true"
+    command: ["php", "artisan", "queue:work", "--tries=3", "--timeout=90", "--sleep=3"]
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+    healthcheck:
+      disable: true
+
+  # Runs scheduled tasks (unpaid order expiry, stock release, stock holds).
+  # Exactly one replica: schedule:work is not distributed.
+  scheduler:
+    image: vape-circuit-app:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: vape-circuit
+      DB_USERNAME: inventory
+      DB_PASSWORD: secret
+      SKIP_MIGRATE: "true"
+      SKIP_CACHE: "true"
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+    healthcheck:
+      disable: true
+
+volumes:
+  pgdata:
+  storage-public:
