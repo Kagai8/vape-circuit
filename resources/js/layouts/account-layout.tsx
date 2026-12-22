@@ -1,5 +1,4 @@
 import { SeoHead } from '@/components/seo-head';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import StorefrontLayout from '@/layouts/storefront-layout';
 import type { SharedPageProps } from '@/types';
@@ -10,10 +9,16 @@ import {
     LogOut,
     MapPin,
     PackageSearch,
+    UserRound,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-type AccountSection = 'overview' | 'security';
+type AccountSection =
+    | 'overview'
+    | 'profile'
+    | 'orders'
+    | 'addresses'
+    | 'security';
 
 interface AccountLayoutProps {
     title: string;
@@ -22,9 +27,44 @@ interface AccountLayoutProps {
     children: ReactNode;
 }
 
-const upcomingItems = [
-    { label: 'Orders', icon: PackageSearch },
-    { label: 'Addresses', icon: MapPin },
+const navItems: Array<{
+    key: AccountSection;
+    label: string;
+    href: string;
+    icon: typeof LayoutDashboard;
+    anchor?: boolean;
+}> = [
+    {
+        key: 'overview',
+        label: 'Overview',
+        href: '/account',
+        icon: LayoutDashboard,
+    },
+    {
+        key: 'profile',
+        label: 'Profile & security',
+        href: '/account/profile',
+        icon: UserRound,
+    },
+    {
+        key: 'orders',
+        label: 'Orders',
+        href: '/account/orders',
+        icon: PackageSearch,
+    },
+    {
+        key: 'addresses',
+        label: 'Addresses',
+        href: '/account/addresses',
+        icon: MapPin,
+    },
+    {
+        key: 'security',
+        label: 'Passkeys',
+        href: '/account#security',
+        icon: Fingerprint,
+        anchor: true,
+    },
 ];
 
 export default function AccountLayout({
@@ -38,7 +78,7 @@ export default function AccountLayout({
 
     const navLinkClass = (isActive: boolean) =>
         [
-            'flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors',
+            'flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors',
             isActive
                 ? 'bg-electric-50 text-electric-700'
                 : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
@@ -73,55 +113,46 @@ export default function AccountLayout({
                     )}
                 </div>
 
-                <div className="mt-8 grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
-                    <aside>
+                <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+                    <aside className="min-w-0">
                         <nav
                             aria-label="Account sections"
                             className="flex gap-1.5 overflow-x-auto rounded-2xl border border-line bg-surface p-2 shadow-card lg:flex-col"
                         >
-                            <Link
-                                href="/account"
-                                aria-current={
-                                    active === 'overview' ? 'page' : undefined
-                                }
-                                className={navLinkClass(active === 'overview')}
-                            >
-                                <LayoutDashboard
-                                    aria-hidden="true"
-                                    className="size-4 shrink-0"
-                                />
-                                Overview
-                            </Link>
-                            <a
-                                href="/account#security"
-                                className={navLinkClass(active === 'security')}
-                            >
-                                <Fingerprint
-                                    aria-hidden="true"
-                                    className="size-4 shrink-0"
-                                />
-                                Security
-                            </a>
-                            {upcomingItems.map((item) => (
-                                <span
-                                    key={item.label}
-                                    className="flex shrink-0 items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-muted/80"
-                                >
-                                    <span className="inline-flex items-center gap-2.5">
-                                        <item.icon
+                            {navItems.map((item) => {
+                                const isActive = active === item.key;
+                                const Icon = item.icon;
+                                const className = navLinkClass(isActive);
+
+                                return item.anchor ? (
+                                    <a
+                                        key={item.key}
+                                        href={item.href}
+                                        className={className}
+                                    >
+                                        <Icon
                                             aria-hidden="true"
                                             className="size-4 shrink-0"
                                         />
                                         {item.label}
-                                    </span>
-                                    <Badge
-                                        variant="soft"
-                                        className="text-[10px]"
+                                    </a>
+                                ) : (
+                                    <Link
+                                        key={item.key}
+                                        href={item.href}
+                                        aria-current={
+                                            isActive ? 'page' : undefined
+                                        }
+                                        className={className}
                                     >
-                                        Soon
-                                    </Badge>
-                                </span>
-                            ))}
+                                        <Icon
+                                            aria-hidden="true"
+                                            className="size-4 shrink-0"
+                                        />
+                                        {item.label}
+                                    </Link>
+                                );
+                            })}
                             <div className="hidden border-t border-line px-1 pt-2 lg:block">
                                 <Button
                                     variant="ghost"

@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
+use Inertia\Testing\AssertableInertia;
 use Tests\Support\InteractsWithPayments;
 use Tests\TestCase;
 
@@ -326,7 +327,7 @@ class LifecycleSafeguardsTest extends TestCase
         $this->assertSame(2, StockMovement::query()->where('product_variant_id', $variant->id)->count());
     }
 
-    public function test_admin_cancel_works_from_payment_review_and_is_refused_for_paid_orders(): void
+    public function test_admin_cancel_works_from_payment_review_and_paid_orders_with_restock_policy(): void
     {
         $this->configurePaystack();
         $admin = $this->admin();
@@ -362,16 +363,37 @@ class LifecycleSafeguardsTest extends TestCase
         $this->assertSame(4, $variant->fresh()->stock);
 
         $this->actingAs($admin)
-            ->from(route('admin.orders.show', ['order' => $paidOrder->order_number]))
-            ->post(route('admin.orders.cancel', ['order' => $paidOrder->order_number]))
+            ->post(route('admin.orders.cancel', ['order' => $paidOrder->order_number]), [
+                'note' => 'Customer changed their mind',
+                'restock' => false,
+            ])
             ->assertRedirect(route('admin.orders.show', ['order' => $paidOrder->order_number]))
-            ->assertSessionHas('error', function (string $message): bool {
-                return str_contains($message, 'cannot be cancelled while it is Paid');
+            ->assertSessionHas('success', function (string $message) use ($paidOrder): bool {
+                return str_contains($message, "Order {$paidOrder->order_number} cancelled (was Paid).")
+                    && str_contains($message, 'Stock was not restocked.')
+                    && str_contains($message, 'Record the refund once the money has been returned.');
             });
 
-        $this->assertSame(Order::STATUS_PAID, $paidOrder->fresh()->status);
-        $this->assertNull($paidOrder->fresh()->cancelled_at);
+        $paidOrder->refresh();
+        $this->assertSame(Order::STATUS_CANCELLED, $paidOrder->status);
+        $this->assertNotNull($paidOrder->cancelled_at);
+        $this->assertNull($paidOrder->stock_released_at);
         $this->assertSame(4, $variant->fresh()->stock);
+        $this->assertDatabaseHas('order_status_histories', [
+            'order_id' => $paidOrder->id,
+            'from_status' => Order::STATUS_PAID,
+            'to_status' => Order::STATUS_CANCELLED,
+            'reason' => 'manual_cancel',
+        ]);
+
+        // Captured payments stay refundable after cancellation.
+        $this->actingAs($admin)
+            ->get(route('admin.orders.show', ['order' => $paidOrder->order_number]))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('actions.can_refund', true)
+                ->where('actions.refundable_amount', 2800)
+                ->where('actions.has_captured_payment', true));
     }
 
     public function test_admin_can_manually_move_a_review_order_to_paid_and_invalid_targets_are_rejected(): void

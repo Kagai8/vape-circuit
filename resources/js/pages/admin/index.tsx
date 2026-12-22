@@ -20,6 +20,7 @@ import {
     ReceiptText,
     Settings,
     ShieldCheck,
+    UserCog,
     Users,
 } from 'lucide-react';
 
@@ -35,23 +36,27 @@ const modules: Array<{
     copy: string;
     icon: typeof Package;
     href?: string;
+    permission?: string;
 }> = [
     {
         title: 'Catalogue & stock',
         copy: 'Categories, products up to 200 per category, variants, stock adjustments and CSV import with a template.',
         icon: Package,
         href: '/admin/products',
+        permission: 'products.view',
     },
     {
         title: 'Orders & delivery',
-        copy: 'Orders, payment status, manual refunds, status history and delivery details.',
+        copy: 'Searchable orders, fulfilment updates, restock-aware cancellations, refunds and delivery details.',
         icon: ReceiptText,
         href: '/admin/orders',
+        permission: 'orders.view',
     },
     {
         title: 'Customers',
         copy: 'Customer accounts, contact details and order history in one view.',
         icon: Users,
+        permission: 'customers.view',
     },
     {
         title: 'Content & SEO',
@@ -64,9 +69,18 @@ const modules: Array<{
         icon: MessageSquareText,
     },
     {
-        title: 'Team & settings',
-        copy: 'Staff roles and permissions, store settings and payment configuration.',
+        title: 'Staff & access',
+        copy: 'Create admin and staff accounts, assign roles and control who can access each workspace module.',
+        icon: UserCog,
+        href: '/admin/staff',
+        permission: 'staff.manage',
+    },
+    {
+        title: 'Store settings',
+        copy: 'Contact details, delivery rates, payment provider credentials and pickup information.',
         icon: Settings,
+        href: '/admin/settings',
+        permission: 'settings.manage',
     },
 ];
 
@@ -235,17 +249,25 @@ export default function AdminIndex({ access }: AdminIndexProps) {
                                 Workspace modules
                             </h2>
                             <p className="mt-1 text-sm text-muted">
-                                Each module will live here, built in the phases
-                                ahead.
+                                Live modules and the areas still to come, built
+                                in phases.
                             </p>
                         </div>
                         <Badge variant="soft" className="hidden sm:inline-flex">
-                            Phase 4 orders & payments live
+                            Phase 5 accounts & orders live
                         </Badge>
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                        {modules.map((module) => {
+                        {modules
+                            .filter(
+                                (module) =>
+                                    !module.permission ||
+                                    access.permissions.includes(
+                                        module.permission,
+                                    ),
+                            )
+                            .map((module) => {
                             const content = (
                                 <Card
                                     className={

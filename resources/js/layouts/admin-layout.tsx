@@ -23,6 +23,7 @@ import {
     PenLine,
     ReceiptText,
     Settings,
+    ShieldCheck,
     Users,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -34,6 +35,7 @@ export type AdminSection =
     | 'customers'
     | 'content'
     | 'enquiries'
+    | 'staff'
     | 'settings';
 
 const adminNav: Array<{
@@ -77,6 +79,13 @@ const adminNav: Array<{
         icon: Settings,
         href: '/admin/settings',
         permission: 'settings.manage',
+    },
+    {
+        key: 'staff',
+        label: 'Staff',
+        icon: ShieldCheck,
+        href: '/admin/staff',
+        permission: 'staff.manage',
     },
 ];
 

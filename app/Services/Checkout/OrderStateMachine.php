@@ -27,9 +27,26 @@ class OrderStateMachine
             Order::STATUS_PAYMENT_REVIEW,
         ],
         Order::STATUS_PAID => [
+            Order::STATUS_PROCESSING,
+            Order::STATUS_DISPATCHED,
+            Order::STATUS_CANCELLED,
             Order::STATUS_REFUNDED,
         ],
-        Order::STATUS_CANCELLED => [],
+        Order::STATUS_PROCESSING => [
+            Order::STATUS_DISPATCHED,
+            Order::STATUS_CANCELLED,
+            Order::STATUS_REFUNDED,
+        ],
+        Order::STATUS_DISPATCHED => [
+            Order::STATUS_DELIVERED,
+            Order::STATUS_REFUNDED,
+        ],
+        Order::STATUS_DELIVERED => [
+            Order::STATUS_REFUNDED,
+        ],
+        Order::STATUS_CANCELLED => [
+            Order::STATUS_REFUNDED,
+        ],
         Order::STATUS_REFUNDED => [],
     ];
 
@@ -41,6 +58,16 @@ class OrderStateMachine
     public const MANUAL_TRANSITIONS = [
         Order::STATUS_PENDING_PAYMENT => [Order::STATUS_CANCELLED],
         Order::STATUS_PAYMENT_REVIEW => [Order::STATUS_PAID, Order::STATUS_CANCELLED],
+        Order::STATUS_PAID => [
+            Order::STATUS_PROCESSING,
+            Order::STATUS_DISPATCHED,
+            Order::STATUS_CANCELLED,
+        ],
+        Order::STATUS_PROCESSING => [
+            Order::STATUS_DISPATCHED,
+            Order::STATUS_CANCELLED,
+        ],
+        Order::STATUS_DISPATCHED => [Order::STATUS_DELIVERED],
     ];
 
     public function can(string $from, string $to): bool

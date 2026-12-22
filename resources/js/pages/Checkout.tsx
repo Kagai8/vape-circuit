@@ -76,13 +76,13 @@ export default function Checkout({
         idempotency_key,
         customer_name: defaults.customer_name,
         customer_email: defaults.customer_email,
-        customer_phone: '',
-        address_line1: '',
-        address_line2: '',
-        area: '',
-        city: 'Nairobi',
-        postal_code: '',
-        delivery_notes: '',
+        customer_phone: defaults.customer_phone ?? '',
+        address_line1: defaults.address_line1 ?? '',
+        address_line2: defaults.address_line2 ?? '',
+        area: defaults.area ?? '',
+        city: defaults.city || 'Nairobi',
+        postal_code: defaults.postal_code ?? '',
+        delivery_notes: defaults.delivery_notes ?? '',
     });
     const formRef = useRef(form);
     formRef.current = form;

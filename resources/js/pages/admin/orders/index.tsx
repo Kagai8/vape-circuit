@@ -32,6 +32,7 @@ interface AdminOrderRow {
     customer_name: string;
     customer_email: string;
     customer_phone: string;
+    is_guest: boolean;
     status: string;
     status_label: string;
     total: number;
@@ -46,8 +47,10 @@ interface OrdersIndexProps {
     filters: {
         q: string;
         status: string;
+        payment_status: string;
     };
     statuses: Array<{ value: string; label: string }>;
+    paymentStatuses: Array<{ value: string; label: string }>;
 }
 
 const selectClass =
@@ -56,6 +59,9 @@ const selectClass =
 const orderBadge: Record<string, BadgeProps['variant']> = {
     pending_payment: 'brand',
     paid: 'success',
+    processing: 'brand',
+    dispatched: 'warning',
+    delivered: 'success',
     payment_review: 'warning',
     expired: 'soft',
     cancelled: 'danger',
@@ -75,9 +81,13 @@ export default function OrdersIndex({
     orders,
     filters,
     statuses,
+    paymentStatuses,
 }: OrdersIndexProps) {
     const [q, setQ] = useState(filters.q ?? '');
     const [status, setStatus] = useState(filters.status ?? '');
+    const [paymentStatus, setPaymentStatus] = useState(
+        filters.payment_status ?? '',
+    );
 
     const apply = (event?: FormEvent) => {
         event?.preventDefault();
@@ -91,6 +101,10 @@ export default function OrdersIndex({
             query.status = status;
         }
 
+        if (paymentStatus !== '') {
+            query.payment_status = paymentStatus;
+        }
+
         router.get('/admin/orders', query, {
             preserveState: true,
             preserveScroll: true,
@@ -101,10 +115,14 @@ export default function OrdersIndex({
     const reset = () => {
         setQ('');
         setStatus('');
+        setPaymentStatus('');
         router.get('/admin/orders', {}, { replace: true });
     };
 
-    const hasFilters = filters.q !== '' || filters.status !== '';
+    const hasFilters =
+        filters.q !== '' ||
+        filters.status !== '' ||
+        filters.payment_status !== '';
 
     return (
         <AdminLayout
@@ -118,7 +136,7 @@ export default function OrdersIndex({
                         onSubmit={apply}
                         className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center"
                     >
-                        <div className="relative min-w-0 flex-1 sm:max-w-sm">
+                        <div className="relative min-w-0 flex-1 sm:max-w-xs">
                             <Search
                                 aria-hidden="true"
                                 className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
@@ -126,7 +144,7 @@ export default function OrdersIndex({
                             <Input
                                 value={q}
                                 onChange={(event) => setQ(event.target.value)}
-                                placeholder="Search order number, customer, email or phone"
+                                placeholder="Search order, customer, phone or payment ref"
                                 aria-label="Search orders"
                                 className="pl-10"
                             />
@@ -141,10 +159,31 @@ export default function OrdersIndex({
                             id="filter-order-status"
                             value={status}
                             onChange={(event) => setStatus(event.target.value)}
-                            className={`${selectClass} sm:w-48`}
+                            className={`${selectClass} sm:w-44`}
                         >
                             <option value="">All statuses</option>
                             {statuses.map((item) => (
+                                <option key={item.value} value={item.value}>
+                                    {item.label}
+                                </option>
+                            ))}
+                        </select>
+                        <label
+                            className="sr-only"
+                            htmlFor="filter-payment-status"
+                        >
+                            Payment status
+                        </label>
+                        <select
+                            id="filter-payment-status"
+                            value={paymentStatus}
+                            onChange={(event) =>
+                                setPaymentStatus(event.target.value)
+                            }
+                            className={`${selectClass} sm:w-44`}
+                        >
+                            <option value="">All payments</option>
+                            {paymentStatuses.map((item) => (
                                 <option key={item.value} value={item.value}>
                                     {item.label}
                                 </option>
@@ -194,11 +233,11 @@ export default function OrdersIndex({
                                 ? 'No orders match these filters'
                                 : 'No orders here yet'
                         }
-                        description={
-                            hasFilters
-                                ? 'Try a different search term or status, or clear the filters to see every order.'
-                                : 'Orders placed through checkout will appear here with their payment status and reservation.'
-                        }
+                                        description={
+                                            hasFilters
+                                                ? 'Try a different search term or filter, or clear the filters to see every order.'
+                                                : 'Orders placed through checkout will appear here with their payment status and reservation.'
+                                        }
                         action={
                             hasFilters ? (
                                 <Button
@@ -213,65 +252,63 @@ export default function OrdersIndex({
                         }
                     />
                 ) : (
-                    <Card className="overflow-hidden">
-                        <Table>
-                            <TableHeader>
-                                <TableRow className="hover:bg-transparent">
-                                    <TableHead className="pl-5">
-                                        Order
-                                    </TableHead>
-                                    <TableHead>Customer</TableHead>
-                                    <TableHead className="hidden md:table-cell">
-                                        Items
-                                    </TableHead>
-                                    <TableHead>Total</TableHead>
-                                    <TableHead className="hidden lg:table-cell">
-                                        Payment
-                                    </TableHead>
-                                    <TableHead>Status</TableHead>
-                                    <TableHead className="hidden xl:table-cell">
-                                        Placed
-                                    </TableHead>
-                                    <TableHead className="pr-5 text-right">
-                                        Actions
-                                    </TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {orders.data.map((order) => (
-                                    <TableRow key={order.order_number}>
-                                        <TableCell className="pl-5">
+                    <>
+                        <div className="grid gap-3 md:hidden">
+                            {orders.data.map((order) => (
+                                <Card
+                                    key={order.order_number}
+                                    className="p-4"
+                                >
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
                                             <Link
                                                 href={order.url}
                                                 className="font-mono text-[13px] font-semibold text-ink transition-colors hover:text-electric-600"
                                             >
                                                 {order.order_number}
                                             </Link>
-                                            <p className="mt-0.5 font-mono text-[11px] text-muted lg:hidden">
-                                                {order.payment?.reference ??
-                                                    'No payment yet'}
+                                            <p className="mt-1 text-[12px] text-muted">
+                                                Placed{' '}
+                                                {order.placed_at_label ?? '—'}
                                             </p>
-                                        </TableCell>
-                                        <TableCell>
-                                            <p className="text-sm font-semibold text-ink">
+                                        </div>
+                                        <Badge
+                                            variant={
+                                                orderBadge[order.status] ??
+                                                'soft'
+                                            }
+                                        >
+                                            {order.status_label}
+                                        </Badge>
+                                    </div>
+                                    <div className="mt-3 grid gap-2 border-t border-line pt-3 text-[13px]">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="font-semibold text-ink">
                                                 {order.customer_name}
-                                            </p>
-                                            <p className="hidden truncate text-[12px] text-muted sm:block">
-                                                {order.customer_email}
-                                            </p>
-                                        </TableCell>
-                                        <TableCell className="hidden text-[13px] md:table-cell">
-                                            {order.items_count}{' '}
-                                            {order.items_count === 1
-                                                ? 'item'
-                                                : 'items'}
-                                        </TableCell>
-                                        <TableCell className="text-[13px] font-semibold whitespace-nowrap text-ink">
-                                            {order.total_label}
-                                        </TableCell>
-                                        <TableCell className="hidden lg:table-cell">
+                                            </span>
+                                            {order.is_guest && (
+                                                <Badge variant="soft">
+                                                    Guest
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <p className="truncate text-[12px] text-muted">
+                                            {order.customer_email}
+                                        </p>
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="font-semibold text-ink">
+                                                {order.total_label}
+                                            </span>
+                                            <span className="text-[12px] text-muted">
+                                                {order.items_count}{' '}
+                                                {order.items_count === 1
+                                                    ? 'item'
+                                                    : 'items'}
+                                            </span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2">
                                             {order.payment ? (
-                                                <div className="grid gap-1">
+                                                <>
                                                     <Badge
                                                         variant={
                                                             paymentBadge[
@@ -291,42 +328,194 @@ export default function OrdersIndex({
                                                                 .reference
                                                         }
                                                     </span>
-                                                </div>
+                                                </>
                                             ) : (
-                                                <span className="text-[12.5px] text-muted">
+                                                <span className="text-[12px] text-muted">
                                                     No payment yet
                                                 </span>
                                             )}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Badge
-                                                variant={
-                                                    orderBadge[order.status] ??
-                                                    'soft'
-                                                }
+                                        </div>
+                                    </div>
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        variant="secondary"
+                                        className="mt-3 w-full"
+                                    >
+                                        <Link href={order.url}>View order</Link>
+                                    </Button>
+                                </Card>
+                            ))}
+                        </div>
+
+                        <div className="hidden md:block">
+                            <Card className="overflow-hidden">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow className="hover:bg-transparent">
+                                            <TableHead className="pr-3 pl-5">
+                                                Order
+                                            </TableHead>
+                                            <TableHead className="px-3">
+                                                Customer
+                                            </TableHead>
+                                            <TableHead className="px-3">
+                                                Total
+                                            </TableHead>
+                                            <TableHead className="hidden px-3 xl:table-cell">
+                                                Payment
+                                            </TableHead>
+                                            <TableHead className="px-3">
+                                                Status
+                                            </TableHead>
+                                            <TableHead className="pr-5 pl-3 text-right">
+                                                Actions
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {orders.data.map((order) => (
+                                            <TableRow
+                                                key={order.order_number}
                                             >
-                                                {order.status_label}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell className="hidden text-[12.5px] whitespace-nowrap text-muted xl:table-cell">
-                                            {order.placed_at_label ?? '—'}
-                                        </TableCell>
-                                        <TableCell className="pr-5 text-right">
-                                            <Button
-                                                asChild
-                                                size="sm"
-                                                variant="secondary"
-                                            >
-                                                <Link href={order.url}>
-                                                    View
-                                                </Link>
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </Card>
+                                                <TableCell className="pr-3 pl-5">
+                                                    <Link
+                                                        href={order.url}
+                                                        className="font-mono text-[13px] font-semibold whitespace-nowrap text-ink transition-colors hover:text-electric-600"
+                                                    >
+                                                        {order.order_number}
+                                                    </Link>
+                                                    <p className="mt-0.5 text-[12px] whitespace-nowrap text-muted">
+                                                        {order.placed_at_label ??
+                                                            '—'}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell className="px-3">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <p className="text-sm font-semibold text-ink">
+                                                            {
+                                                                order.customer_name
+                                                            }
+                                                        </p>
+                                                        {order.is_guest && (
+                                                            <Badge variant="soft">
+                                                                Guest
+                                                            </Badge>
+                                                        )}
+                                                    </div>
+                                                    <p className="hidden max-w-[150px] truncate text-[12px] text-muted sm:block xl:max-w-[200px]">
+                                                        {
+                                                            order.customer_email
+                                                        }
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell className="px-3">
+                                                    <p className="text-[13px] font-semibold whitespace-nowrap text-ink">
+                                                        {order.total_label}
+                                                    </p>
+                                                    <p className="mt-0.5 text-[12px] whitespace-nowrap text-muted">
+                                                        {order.items_count}{' '}
+                                                        {order.items_count ===
+                                                        1
+                                                            ? 'item'
+                                                            : 'items'}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell className="hidden px-3 xl:table-cell">
+                                                    {order.payment ? (
+                                                        <div className="grid gap-1">
+                                                            <Badge
+                                                                variant={
+                                                                    paymentBadge[
+                                                                        order
+                                                                            .payment
+                                                                            .status
+                                                                    ] ?? 'soft'
+                                                                }
+                                                            >
+                                                                {
+                                                                    order
+                                                                        .payment
+                                                                        .status_label
+                                                                }
+                                                            </Badge>
+                                                            <span className="font-mono text-[11px] text-muted">
+                                                                {
+                                                                    order
+                                                                        .payment
+                                                                        .reference
+                                                                }
+                                                            </span>
+                                                        </div>
+                                                    ) : (
+                                                        <span className="text-[12.5px] text-muted">
+                                                            No payment yet
+                                                        </span>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell className="px-3">
+                                                    <Badge
+                                                        variant={
+                                                            orderBadge[
+                                                                order.status
+                                                            ] ?? 'soft'
+                                                        }
+                                                    >
+                                                        {order.status_label}
+                                                    </Badge>
+                                                    <div className="mt-1 grid gap-1 xl:hidden">
+                                                        {order.payment ? (
+                                                            <>
+                                                                <Badge
+                                                                    variant={
+                                                                        paymentBadge[
+                                                                            order
+                                                                                .payment
+                                                                                .status
+                                                                        ] ??
+                                                                        'soft'
+                                                                    }
+                                                                    className="w-fit"
+                                                                >
+                                                                    {
+                                                                        order
+                                                                            .payment
+                                                                            .status_label
+                                                                    }
+                                                                </Badge>
+                                                                <span className="max-w-[130px] font-mono text-[11px] break-all text-muted">
+                                                                    {
+                                                                        order
+                                                                            .payment
+                                                                            .reference
+                                                                    }
+                                                                </span>
+                                                            </>
+                                                        ) : (
+                                                            <span className="text-[12px] text-muted">
+                                                                No payment yet
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="pr-5 pl-3 text-right">
+                                                    <Button
+                                                        asChild
+                                                        size="sm"
+                                                        variant="secondary"
+                                                    >
+                                                        <Link href={order.url}>
+                                                            View
+                                                        </Link>
+                                                    </Button>
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </Card>
+                        </div>
+                    </>
                 )}
 
                 <Pagination

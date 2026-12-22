@@ -156,6 +156,13 @@ class OrderController extends Controller
             Order::STATUS_PAID => $payment !== null && $payment->paid_at !== null
                 ? 'Payment of '.Kes::format($payment->amount).' confirmed on '.$payment->paid_at->timezone(config('app.timezone'))->format('j M Y, g:ia').'. We are preparing your order.'
                 : 'Your payment is confirmed. We are preparing your order.',
+            Order::STATUS_PROCESSING => 'We are preparing your order for dispatch.',
+            Order::STATUS_DISPATCHED => $order->courier_name
+                ? 'Your order is on its way with '.$order->courier_name.'.'
+                : 'Your order is on its way.',
+            Order::STATUS_DELIVERED => $order->delivered_to
+                ? 'Delivered and signed for by '.$order->delivered_to.'.'
+                : 'Your order has been delivered.',
             Order::STATUS_EXPIRED => 'The reservation window ended before payment was completed, so the held stock was released.',
             Order::STATUS_CANCELLED => 'This order was cancelled.',
             Order::STATUS_REFUNDED => $payment !== null && (float) $payment->refunded_amount > 0

@@ -8,6 +8,7 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -21,9 +22,12 @@ import {
     Clock3,
     History,
     MapPin,
+    MessageSquareText,
     ReceiptText,
     RotateCcw,
+    Truck,
     UserRound,
+    Webhook,
 } from 'lucide-react';
 import { useEffect, type FormEvent, type ReactNode } from 'react';
 
@@ -72,6 +76,25 @@ interface AdminOrderPayment {
     refunded_by_name: string | null;
 }
 
+interface AdminOrderWebhook {
+    id: number;
+    provider_label: string;
+    event_id: string;
+    event_type: string;
+    reference: string | null;
+    status: string;
+    note: string | null;
+    received_at_label: string | null;
+    processed_at_label: string | null;
+}
+
+interface AdminOrderNote {
+    id: number;
+    body: string;
+    user_name: string | null;
+    created_at_label: string | null;
+}
+
 interface AdminOrderHistoryEntry {
     id: number;
     from_label: string | null;
@@ -95,6 +118,13 @@ interface AdminOrderAddress {
     formatted?: string;
 }
 
+interface AdminOrderPickup {
+    name?: string;
+    phone?: string;
+    address?: string;
+    city?: string;
+}
+
 interface AdminOrderDetail {
     order_number: string;
     status: string;
@@ -103,17 +133,25 @@ interface AdminOrderDetail {
         name: string;
         email: string;
         phone: string;
+        is_guest: boolean;
     };
     address: AdminOrderAddress | null;
     notes: string | null;
     placed_at_label: string | null;
     paid_at_label: string | null;
+    dispatched_at_label: string | null;
+    delivered_at_label: string | null;
     stock_reserved_until: string | null;
     stock_reserved_until_label: string | null;
     stock_released_label: string | null;
     stock_confirmed_label: string | null;
     cancelled_at_label: string | null;
     refunded_at_label: string | null;
+    fulfilment: {
+        courier_name: string | null;
+        tracking_reference: string | null;
+        delivered_to: string | null;
+    };
     items: AdminOrderItem[];
     subtotal_label: string;
     delivery_fee_label: string;
@@ -121,9 +159,15 @@ interface AdminOrderDetail {
     delivery: {
         provider_label: string | null;
         eta_label: string | null;
+        quote_id: string | null;
+        fee_label: string;
+        expires_at_label: string | null;
+        pickup: AdminOrderPickup | null;
     };
     payment: AdminOrderPaymentSummary | null;
     payments: AdminOrderPayment[];
+    webhooks: AdminOrderWebhook[];
+    internal_notes: AdminOrderNote[];
     history: AdminOrderHistoryEntry[];
 }
 
@@ -132,6 +176,8 @@ interface OrderShowProps {
     actions: {
         manual_targets: Array<{ value: string; label: string }>;
         can_cancel: boolean;
+        restock_choice_required: boolean;
+        has_captured_payment: boolean;
         can_refund: boolean;
         refundable_amount: number;
         refundable_amount_label: string;
@@ -141,6 +187,9 @@ interface OrderShowProps {
 const orderBadge: Record<string, BadgeProps['variant']> = {
     pending_payment: 'brand',
     paid: 'success',
+    processing: 'brand',
+    dispatched: 'warning',
+    delivered: 'success',
     payment_review: 'warning',
     expired: 'soft',
     cancelled: 'danger',
@@ -154,6 +203,24 @@ const paymentBadge: Record<string, BadgeProps['variant']> = {
     needs_review: 'warning',
     partially_refunded: 'warning',
     refunded: 'navy',
+};
+
+const webhookBadge: Record<string, BadgeProps['variant']> = {
+    received: 'brand',
+    processed: 'success',
+    duplicate: 'soft',
+    flagged: 'warning',
+    ignored: 'soft',
+    failed: 'danger',
+};
+
+const webhookLabel: Record<string, string> = {
+    received: 'Received',
+    processed: 'Processed',
+    duplicate: 'Duplicate',
+    flagged: 'Flagged',
+    ignored: 'Ignored',
+    failed: 'Failed',
 };
 
 const selectClass =
@@ -182,8 +249,13 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
     const statusForm = useForm({
         status: manualTargets[0]?.value ?? '',
         note: '',
+        courier_name: '',
+        tracking_reference: '',
+        delivered_to: '',
+        restock: true,
     });
-    const cancelForm = useForm({ note: '' });
+    const cancelForm = useForm({ note: '', restock: true });
+    const noteForm = useForm({ body: '' });
     const refundForm = useForm({
         amount:
             actions.refundable_amount > 0
@@ -224,7 +296,13 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
         event.preventDefault();
         statusForm.patch(`/admin/orders/${order.order_number}/status`, {
             preserveScroll: true,
-            onSuccess: () => statusForm.reset('note'),
+            onSuccess: () =>
+                statusForm.reset(
+                    'note',
+                    'courier_name',
+                    'tracking_reference',
+                    'delivered_to',
+                ),
         });
     };
 
@@ -233,6 +311,14 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
         cancelForm.post(`/admin/orders/${order.order_number}/cancel`, {
             preserveScroll: true,
             onSuccess: () => cancelForm.reset(),
+        });
+    };
+
+    const submitNote = (event: FormEvent) => {
+        event.preventDefault();
+        noteForm.post(`/admin/orders/${order.order_number}/notes`, {
+            preserveScroll: true,
+            onSuccess: () => noteForm.reset('body'),
         });
     };
 
@@ -246,9 +332,11 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
 
     const statusError = firstError(statusForm.errors);
     const cancelError = firstError(cancelForm.errors);
+    const noteError = firstError(noteForm.errors);
     const refundError = firstError(refundForm.errors);
 
     const address = order.address ?? {};
+    const pickup = order.delivery.pickup;
     const addressLines = [
         address.line1,
         address.line2,
@@ -256,10 +344,13 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
         address.city,
         address.postal_code,
     ].filter((line): line is string => Boolean(line && line.trim() !== ''));
+    const selectedTarget = statusForm.data.status;
 
     const timeline: Array<{ label: string; value: string | null }> = [
         { label: 'Placed', value: order.placed_at_label },
         { label: 'Paid', value: order.paid_at_label },
+        { label: 'Dispatched', value: order.dispatched_at_label },
+        { label: 'Delivered', value: order.delivered_at_label },
         {
             label: 'Reserved until',
             value: order.stock_reserved_until_label,
@@ -567,6 +658,197 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                 <CardHeader>
                                     <div className="flex items-center gap-2.5">
                                         <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
+                                            <Webhook
+                                                aria-hidden="true"
+                                                className="size-4.5"
+                                            />
+                                        </span>
+                                        <div>
+                                            <CardTitle className="text-base">
+                                                Webhook records
+                                            </CardTitle>
+                                            <CardDescription>
+                                                Provider events matched to this
+                                                order’s payment references.
+                                            </CardDescription>
+                                        </div>
+                                    </div>
+                                </CardHeader>
+                                <CardContent>
+                                    {order.webhooks.length === 0 ? (
+                                        <p className="rounded-xl border border-dashed border-line-strong bg-surface-subtle/60 px-4 py-5 text-center text-sm text-muted">
+                                            No webhook events have been recorded
+                                            for this order.
+                                        </p>
+                                    ) : (
+                                        <ul className="grid gap-3">
+                                            {order.webhooks.map((event) => (
+                                                <li
+                                                    key={event.id}
+                                                    className="rounded-xl border border-line bg-surface px-4 py-3.5"
+                                                >
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <Badge
+                                                                variant={
+                                                                    webhookBadge[
+                                                                        event
+                                                                            .status
+                                                                    ] ?? 'soft'
+                                                                }
+                                                            >
+                                                                {webhookLabel[
+                                                                    event.status
+                                                                ] ??
+                                                                    event.status}
+                                                            </Badge>
+                                                            <span className="font-mono text-[12px] font-semibold text-ink">
+                                                                {
+                                                                    event.event_type
+                                                                }
+                                                            </span>
+                                                        </div>
+                                                        <span className="font-mono text-[11px] text-muted">
+                                                            {
+                                                                event.provider_label
+                                                            }
+                                                        </span>
+                                                    </div>
+                                                    <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                                                        <MetaItem label="Event ID">
+                                                            <span className="font-mono text-[12px] break-all">
+                                                                {
+                                                                    event.event_id
+                                                                }
+                                                            </span>
+                                                        </MetaItem>
+                                                        <MetaItem label="Reference">
+                                                            <span className="font-mono text-[12px] break-all">
+                                                                {event.reference ??
+                                                                    '—'}
+                                                            </span>
+                                                        </MetaItem>
+                                                        <MetaItem label="Received">
+                                                            {event.received_at_label ??
+                                                                '—'}
+                                                        </MetaItem>
+                                                        <MetaItem label="Processed">
+                                                            {event.processed_at_label ??
+                                                                '—'}
+                                                        </MetaItem>
+                                                    </dl>
+                                                    {event.note && (
+                                                        <p className="mt-3 rounded-lg border border-line bg-surface-subtle px-3 py-2 text-[12.5px] leading-relaxed text-ink-soft">
+                                                            {event.note}
+                                                        </p>
+                                                    )}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </CardContent>
+                            </Card>
+
+                            <Card>
+                                <CardHeader>
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
+                                            <MessageSquareText
+                                                aria-hidden="true"
+                                                className="size-4.5"
+                                            />
+                                        </span>
+                                        <div>
+                                            <CardTitle className="text-base">
+                                                Internal notes
+                                            </CardTitle>
+                                            <CardDescription>
+                                                Private notes for the team —
+                                                never shown to customers or
+                                                included in emails.
+                                            </CardDescription>
+                                        </div>
+                                    </div>
+                                </CardHeader>
+                                <CardContent className="grid gap-4">
+                                    <form
+                                        onSubmit={submitNote}
+                                        className="grid gap-2.5"
+                                    >
+                                        <Label htmlFor="internal-note">
+                                            Add a note
+                                        </Label>
+                                        <Textarea
+                                            id="internal-note"
+                                            value={noteForm.data.body}
+                                            onChange={(event) =>
+                                                noteForm.setData(
+                                                    'body',
+                                                    event.target.value,
+                                                )
+                                            }
+                                            placeholder="e.g. Customer called to confirm delivery directions"
+                                            maxLength={2000}
+                                            aria-invalid={
+                                                Boolean(noteForm.errors.body) ||
+                                                undefined
+                                            }
+                                            className="min-h-20"
+                                        />
+                                        {noteError && (
+                                            <Alert variant="danger">
+                                                {noteError}
+                                            </Alert>
+                                        )}
+                                        <div className="flex justify-end">
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                variant="secondary"
+                                                disabled={noteForm.processing}
+                                            >
+                                                <MessageSquareText aria-hidden="true" />
+                                                {noteForm.processing
+                                                    ? 'Saving…'
+                                                    : 'Save note'}
+                                            </Button>
+                                        </div>
+                                    </form>
+
+                                    {order.internal_notes.length === 0 ? (
+                                        <p className="rounded-xl border border-dashed border-line-strong bg-surface-subtle/60 px-4 py-4 text-center text-[13px] text-muted">
+                                            No internal notes yet.
+                                        </p>
+                                    ) : (
+                                        <ul className="grid gap-2.5">
+                                            {order.internal_notes.map(
+                                                (note) => (
+                                                    <li
+                                                        key={note.id}
+                                                        className="rounded-xl border border-line bg-surface-subtle/60 px-3.5 py-3"
+                                                    >
+                                                        <p className="text-[13.5px] leading-relaxed whitespace-pre-line text-ink">
+                                                            {note.body}
+                                                        </p>
+                                                        <p className="mt-1.5 font-mono text-[11px] text-muted">
+                                                            {note.user_name ??
+                                                                'System'}
+                                                            {' · '}
+                                                            {note.created_at_label ??
+                                                                '—'}
+                                                        </p>
+                                                    </li>
+                                                ),
+                                            )}
+                                        </ul>
+                                    )}
+                                </CardContent>
+                            </Card>
+
+                            <Card>
+                                <CardHeader>
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
                                             <History
                                                 aria-hidden="true"
                                                 className="size-4.5"
@@ -729,6 +1011,185 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                         </p>
                                                     )}
                                                 </div>
+
+                                                {selectedTarget ===
+                                                    'dispatched' && (
+                                                    <div className="grid gap-3 rounded-xl border border-line bg-surface-subtle/60 p-3">
+                                                        <p className="text-[12px] leading-relaxed text-muted">
+                                                            Courier details are
+                                                            included in the
+                                                            dispatch email and
+                                                            the customer’s
+                                                            order page.
+                                                        </p>
+                                                        <div className="grid gap-1.5">
+                                                            <Label htmlFor="courier-name">
+                                                                Courier name
+                                                                (optional)
+                                                            </Label>
+                                                            <Input
+                                                                id="courier-name"
+                                                                value={
+                                                                    statusForm
+                                                                        .data
+                                                                        .courier_name
+                                                                }
+                                                                onChange={(
+                                                                    event,
+                                                                ) =>
+                                                                    statusForm.setData(
+                                                                        'courier_name',
+                                                                        event
+                                                                            .target
+                                                                            .value,
+                                                                    )
+                                                                }
+                                                                maxLength={120}
+                                                                placeholder="e.g. Bolt, Uber, Wells Fargo"
+                                                            />
+                                                            {statusForm.errors
+                                                                .courier_name && (
+                                                                <p className="text-xs font-medium text-danger-700">
+                                                                    {
+                                                                        statusForm
+                                                                            .errors
+                                                                            .courier_name
+                                                                    }
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                        <div className="grid gap-1.5">
+                                                            <Label htmlFor="tracking-reference">
+                                                                Tracking
+                                                                reference
+                                                                (optional)
+                                                            </Label>
+                                                            <Input
+                                                                id="tracking-reference"
+                                                                value={
+                                                                    statusForm
+                                                                        .data
+                                                                        .tracking_reference
+                                                                }
+                                                                onChange={(
+                                                                    event,
+                                                                ) =>
+                                                                    statusForm.setData(
+                                                                        'tracking_reference',
+                                                                        event
+                                                                            .target
+                                                                            .value,
+                                                                    )
+                                                                }
+                                                                maxLength={120}
+                                                                placeholder="e.g. Rider or waybill reference"
+                                                            />
+                                                            {statusForm.errors
+                                                                .tracking_reference && (
+                                                                <p className="text-xs font-medium text-danger-700">
+                                                                    {
+                                                                        statusForm
+                                                                            .errors
+                                                                            .tracking_reference
+                                                                    }
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                {selectedTarget ===
+                                                    'delivered' && (
+                                                    <div className="grid gap-1.5">
+                                                        <Label htmlFor="delivered-to">
+                                                            Received by
+                                                            (optional)
+                                                        </Label>
+                                                        <Input
+                                                            id="delivered-to"
+                                                            value={
+                                                                statusForm.data
+                                                                    .delivered_to
+                                                            }
+                                                            onChange={(event) =>
+                                                                statusForm.setData(
+                                                                    'delivered_to',
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            maxLength={120}
+                                                            placeholder={`Defaults to ${order.customer.name}`}
+                                                        />
+                                                        {statusForm.errors
+                                                            .delivered_to && (
+                                                            <p className="text-xs font-medium text-danger-700">
+                                                                {
+                                                                    statusForm
+                                                                        .errors
+                                                                        .delivered_to
+                                                                }
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {selectedTarget ===
+                                                    'cancelled' &&
+                                                    actions.restock_choice_required && (
+                                                        <label
+                                                            htmlFor="status-restock"
+                                                            className="flex items-start gap-3 rounded-xl border border-line bg-surface-subtle/60 p-3"
+                                                        >
+                                                            <Checkbox
+                                                                id="status-restock"
+                                                                checked={
+                                                                    statusForm
+                                                                        .data
+                                                                        .restock
+                                                                }
+                                                                onCheckedChange={(
+                                                                    checked,
+                                                                ) =>
+                                                                    statusForm.setData(
+                                                                        'restock',
+                                                                        checked ===
+                                                                            true,
+                                                                    )
+                                                                }
+                                                                className="mt-0.5"
+                                                            />
+                                                            <span className="min-w-0">
+                                                                <span className="block text-[13px] font-semibold text-ink">
+                                                                    Restock items
+                                                                </span>
+                                                                <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+                                                                    Return all
+                                                                    reserved
+                                                                    units to
+                                                                    inventory.
+                                                                    Turn off if
+                                                                    the items
+                                                                    were already
+                                                                    handed over
+                                                                    or are
+                                                                    unsellable.
+                                                                </span>
+                                                            </span>
+                                                        </label>
+                                                    )}
+
+                                                {selectedTarget ===
+                                                    'cancelled' &&
+                                                    !actions.restock_choice_required && (
+                                                    <p className="rounded-xl border border-line bg-surface-subtle/60 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+                                                        Reserved stock is
+                                                        restored automatically
+                                                        when cancelling an
+                                                        unpaid order.
+                                                    </p>
+                                                )}
+
                                                 <div className="grid gap-1.5">
                                                     <Label htmlFor="status-note">
                                                         Note (optional)
@@ -746,6 +1207,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                             )
                                                         }
                                                         placeholder="Why is the status changing?"
+                                                        maxLength={500}
                                                         className="min-h-20"
                                                     />
                                                 </div>
@@ -781,11 +1243,23 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                     Cancel order
                                                 </h3>
                                                 <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-                                                    Closes this order and
-                                                    releases any reserved stock
-                                                    back to inventory.
+                                                    {actions.restock_choice_required
+                                                        ? 'Closes this order. Choose whether reserved stock returns to inventory.'
+                                                        : 'Closes this order and releases any reserved stock back to inventory.'}
                                                 </p>
                                             </div>
+                                            {actions.has_captured_payment && (
+                                                <Alert
+                                                    variant="warning"
+                                                    title="Captured payment"
+                                                >
+                                                    Cancelling does not return
+                                                    the money. Record the
+                                                    refund after sending it
+                                                    back from your payment
+                                                    provider.
+                                                </Alert>
+                                            )}
                                             <form
                                                 onSubmit={submitCancel}
                                                 className="grid gap-3"
@@ -807,9 +1281,46 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                             )
                                                         }
                                                         placeholder="e.g. Customer asked to cancel by phone"
+                                                        maxLength={500}
                                                         className="min-h-20"
                                                     />
                                                 </div>
+                                                {actions.restock_choice_required && (
+                                                    <label
+                                                        htmlFor="cancel-restock"
+                                                        className="flex items-start gap-3 rounded-xl border border-line bg-surface-subtle/60 p-3"
+                                                    >
+                                                        <Checkbox
+                                                            id="cancel-restock"
+                                                            checked={
+                                                                cancelForm.data
+                                                                    .restock
+                                                            }
+                                                            onCheckedChange={(
+                                                                checked,
+                                                            ) =>
+                                                                cancelForm.setData(
+                                                                    'restock',
+                                                                    checked ===
+                                                                        true,
+                                                                )
+                                                            }
+                                                            className="mt-0.5"
+                                                        />
+                                                        <span className="min-w-0">
+                                                            <span className="block text-[13px] font-semibold text-ink">
+                                                                Restock items
+                                                            </span>
+                                                            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+                                                                Turn off to
+                                                                cancel without
+                                                                adding the
+                                                                units back to
+                                                                inventory.
+                                                            </span>
+                                                        </span>
+                                                    </label>
+                                                )}
                                                 {cancelError && (
                                                     <Alert variant="danger">
                                                         {cancelError}
@@ -949,6 +1460,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                             )
                                                         }
                                                         placeholder="Reason for the refund"
+                                                        maxLength={500}
                                                         className="min-h-20"
                                                     />
                                                 </div>
@@ -995,7 +1507,14 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                 <CardContent className="grid gap-4">
                                     <dl className="grid gap-3">
                                         <MetaItem label="Customer">
-                                            {order.customer.name}
+                                            <span className="inline-flex flex-wrap items-center gap-2">
+                                                {order.customer.name}
+                                                <Badge variant="soft">
+                                                    {order.customer.is_guest
+                                                        ? 'Guest checkout'
+                                                        : 'Customer account'}
+                                                </Badge>
+                                            </span>
                                         </MetaItem>
                                         <MetaItem label="Email">
                                             <a
@@ -1035,13 +1554,48 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                 '—'
                                             )}
                                         </MetaItem>
-                                        <MetaItem label="Delivery">
+                                        <MetaItem label="Delivery quote">
                                             {order.delivery.provider_label ??
                                                 '—'}
                                             {order.delivery.eta_label
                                                 ? ` · ${order.delivery.eta_label}`
                                                 : ''}
+                                            {order.delivery.fee_label
+                                                ? ` · ${order.delivery.fee_label}`
+                                                : ''}
                                         </MetaItem>
+                                        {order.delivery.quote_id && (
+                                            <MetaItem label="Quote ID">
+                                                <span className="font-mono text-[12px] break-all">
+                                                    {order.delivery.quote_id}
+                                                </span>
+                                            </MetaItem>
+                                        )}
+                                        {order.delivery.expires_at_label && (
+                                            <MetaItem label="Quote expires">
+                                                {
+                                                    order.delivery
+                                                        .expires_at_label
+                                                }
+                                            </MetaItem>
+                                        )}
+                                        {pickup && pickup.address && (
+                                            <MetaItem label="Pickup point">
+                                                {pickup.name ??
+                                                    'Vape Circuit'}
+                                                <br />
+                                                {pickup.address}
+                                                {pickup.city
+                                                    ? `, ${pickup.city}`
+                                                    : ''}
+                                                {pickup.phone && (
+                                                    <>
+                                                        <br />
+                                                        {pickup.phone}
+                                                    </>
+                                                )}
+                                            </MetaItem>
+                                        )}
                                         <MetaItem label="Order notes">
                                             {order.notes ? (
                                                 <span className="whitespace-pre-line">
@@ -1051,6 +1605,44 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                 '—'
                                             )}
                                         </MetaItem>
+                                        {(order.fulfilment.courier_name ||
+                                            order.fulfilment
+                                                .tracking_reference) && (
+                                            <MetaItem label="Courier">
+                                                <span className="inline-flex items-start gap-1.5">
+                                                    <Truck
+                                                        aria-hidden="true"
+                                                        className="mt-0.5 size-3.5 shrink-0 text-muted"
+                                                    />
+                                                    <span>
+                                                        {order.fulfilment
+                                                            .courier_name ??
+                                                            'Courier'}
+                                                        {order.fulfilment
+                                                            .tracking_reference && (
+                                                            <>
+                                                                <br />
+                                                                <span className="font-mono text-[12px]">
+                                                                    {
+                                                                        order
+                                                                            .fulfilment
+                                                                            .tracking_reference
+                                                                    }
+                                                                </span>
+                                                            </>
+                                                        )}
+                                                    </span>
+                                                </span>
+                                            </MetaItem>
+                                        )}
+                                        {order.fulfilment.delivered_to && (
+                                            <MetaItem label="Received by">
+                                                {
+                                                    order.fulfilment
+                                                        .delivered_to
+                                                }
+                                            </MetaItem>
+                                        )}
                                     </dl>
 
                                     {timeline.length > 0 && (

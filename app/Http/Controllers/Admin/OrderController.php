@@ -7,10 +7,12 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
+use App\Models\PaymentWebhookEvent;
 use App\Services\Checkout\OrderStateMachine;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\Payments\PaymentService;
 use App\Support\Kes;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -30,6 +32,17 @@ class OrderController extends Controller
         $filters = [
             'q' => trim((string) $request->query('q', '')),
             'status' => (string) $request->query('status', ''),
+            'payment_status' => (string) $request->query('payment_status', ''),
+        ];
+
+        $paymentStatuses = [
+            'none' => 'No payment yet',
+            Payment::STATUS_PENDING => 'Pending',
+            Payment::STATUS_SUCCESSFUL => 'Successful',
+            Payment::STATUS_FAILED => 'Failed',
+            Payment::STATUS_NEEDS_REVIEW => 'Needs review',
+            Payment::STATUS_PARTIALLY_REFUNDED => 'Partially refunded',
+            Payment::STATUS_REFUNDED => 'Refunded',
         ];
 
         $query = Order::query()
@@ -42,7 +55,11 @@ class OrderController extends Controller
                 $inner->where('order_number', 'ilike', $needle)
                     ->orWhere('customer_name', 'ilike', $needle)
                     ->orWhere('customer_email', 'ilike', $needle)
-                    ->orWhere('customer_phone', 'ilike', $needle);
+                    ->orWhere('customer_phone', 'ilike', $needle)
+                    ->orWhereHas('payments', function ($payments) use ($needle): void {
+                        $payments->where('reference', 'ilike', $needle)
+                            ->orWhere('provider_transaction_id', 'ilike', $needle);
+                    });
             });
         }
 
@@ -50,6 +67,15 @@ class OrderController extends Controller
             $query->where('status', $filters['status']);
         } else {
             $filters['status'] = '';
+        }
+
+        if ($filters['payment_status'] === 'none') {
+            $query->whereDoesntHave('payments');
+        } elseif (array_key_exists($filters['payment_status'], $paymentStatuses)) {
+            $paymentStatus = $filters['payment_status'];
+            $query->whereHas('latestPayment', fn ($payments) => $payments->where('status', $paymentStatus));
+        } else {
+            $filters['payment_status'] = '';
         }
 
         $orders = $query
@@ -63,6 +89,7 @@ class OrderController extends Controller
                 'customer_name' => $order->customer_name,
                 'customer_email' => $order->customer_email,
                 'customer_phone' => $order->customer_phone,
+                'is_guest' => $order->user_id === null,
                 'status' => $order->status,
                 'status_label' => $order->statusLabel(),
                 'total' => (float) $order->total,
@@ -89,6 +116,13 @@ class OrderController extends Controller
                     'label' => Order::statusLabelFor($status),
                 ])
                 ->all(),
+            'paymentStatuses' => collect($paymentStatuses)
+                ->map(fn (string $label, string $value): array => [
+                    'value' => $value,
+                    'label' => $label,
+                ])
+                ->values()
+                ->all(),
         ]);
     }
 
@@ -98,6 +132,7 @@ class OrderController extends Controller
             'items',
             'payments.refundedBy',
             'statusHistory.user',
+            'internalNotes.user',
         ]);
 
         $latestPayment = $order->payments->first();
@@ -113,6 +148,42 @@ class OrderController extends Controller
             Payment::STATUS_PARTIALLY_REFUNDED,
         ], true) && $payment->refundableAmount() > 0);
 
+        $hasCapturedPayment = $order->payments->contains(
+            fn (Payment $payment): bool => $payment->hasCapturedFunds()
+        );
+
+        $quote = is_array($order->delivery_quote) ? $order->delivery_quote : [];
+        $quoteExpiresAt = $order->delivery_quote_expires_at;
+
+        if ($quoteExpiresAt === null && is_string($quote['expires_at'] ?? null)) {
+            try {
+                $quoteExpiresAt = CarbonImmutable::parse($quote['expires_at']);
+            } catch (\Throwable) {
+                $quoteExpiresAt = null;
+            }
+        }
+
+        $paymentIds = $order->payments->pluck('id')->all();
+        $paymentReferences = $order->payments->pluck('reference')->filter()->values()->all();
+
+        $webhooks = $paymentIds === [] && $paymentReferences === []
+            ? collect()
+            : PaymentWebhookEvent::query()
+                ->where(function ($inner) use ($paymentIds, $paymentReferences): void {
+                    if ($paymentIds !== []) {
+                        $inner->whereIn('payment_id', $paymentIds);
+                    }
+
+                    if ($paymentReferences !== []) {
+                        $method = $paymentIds !== [] ? 'orWhereIn' : 'whereIn';
+                        $inner->{$method}('reference', $paymentReferences);
+                    }
+                })
+                ->orderByDesc('received_at')
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get();
+
         return Inertia::render('admin/orders/show', [
             'order' => [
                 'order_number' => $order->order_number,
@@ -122,6 +193,7 @@ class OrderController extends Controller
                     'name' => $order->customer_name,
                     'email' => $order->customer_email,
                     'phone' => $order->customer_phone,
+                    'is_guest' => $order->user_id === null,
                 ],
                 'address' => $order->delivery_address,
                 'notes' => $order->delivery_notes,
@@ -129,6 +201,12 @@ class OrderController extends Controller
                     ?->timezone(config('app.timezone'))
                     ->format('j M Y, g:ia'),
                 'paid_at_label' => $order->paid_at
+                    ?->timezone(config('app.timezone'))
+                    ->format('j M Y, g:ia'),
+                'dispatched_at_label' => $order->dispatched_at
+                    ?->timezone(config('app.timezone'))
+                    ->format('j M Y, g:ia'),
+                'delivered_at_label' => $order->delivered_at
                     ?->timezone(config('app.timezone'))
                     ->format('j M Y, g:ia'),
                 'stock_reserved_until' => $order->stock_reserved_until?->toIso8601String(),
@@ -147,6 +225,11 @@ class OrderController extends Controller
                 'refunded_at_label' => $order->refunded_at
                     ?->timezone(config('app.timezone'))
                     ->format('j M Y, g:ia'),
+                'fulfilment' => [
+                    'courier_name' => $order->courier_name,
+                    'tracking_reference' => $order->tracking_reference,
+                    'delivered_to' => $order->delivered_to,
+                ],
                 'items' => $order->items->map(fn (OrderItem $item): array => [
                     'id' => $item->id,
                     'product_name' => $item->product_name,
@@ -160,8 +243,14 @@ class OrderController extends Controller
                 'delivery_fee_label' => Kes::format($order->delivery_fee),
                 'total_label' => Kes::format($order->total),
                 'delivery' => [
-                    'provider_label' => $order->delivery_quote['provider_label'] ?? null,
-                    'eta_label' => $order->delivery_quote['eta_label'] ?? null,
+                    'provider_label' => $quote['provider_label'] ?? null,
+                    'eta_label' => $quote['eta_label'] ?? null,
+                    'quote_id' => $quote['quote_id'] ?? $order->delivery_quote_id,
+                    'fee_label' => $quote['fee_label'] ?? Kes::format($order->delivery_fee),
+                    'expires_at_label' => $quoteExpiresAt
+                        ?->timezone(config('app.timezone'))
+                        ->format('j M Y, g:ia'),
+                    'pickup' => is_array($quote['pickup'] ?? null) ? $quote['pickup'] : null,
                 ],
                 'payment' => $latestPayment !== null ? [
                     'status' => $latestPayment->status,
@@ -210,6 +299,29 @@ class OrderController extends Controller
                     'refund_note' => $payment->refund_note,
                     'refunded_by_name' => $payment->refundedBy?->name,
                 ])->values()->all(),
+                'webhooks' => $webhooks->map(fn (PaymentWebhookEvent $event): array => [
+                    'id' => $event->id,
+                    'provider_label' => $this->gateways->providerLabel($event->provider),
+                    'event_id' => $event->event_id,
+                    'event_type' => $event->event_type,
+                    'reference' => $event->reference,
+                    'status' => $event->status,
+                    'note' => $event->note,
+                    'received_at_label' => $event->received_at
+                        ?->timezone(config('app.timezone'))
+                        ->format('j M Y, g:ia'),
+                    'processed_at_label' => $event->processed_at
+                        ?->timezone(config('app.timezone'))
+                        ->format('j M Y, g:ia'),
+                ])->values()->all(),
+                'internal_notes' => $order->internalNotes->map(fn ($note): array => [
+                    'id' => $note->id,
+                    'body' => $note->body,
+                    'user_name' => $note->user?->name,
+                    'created_at_label' => $note->created_at
+                        ?->timezone(config('app.timezone'))
+                        ->format('j M Y, g:ia'),
+                ])->values()->all(),
                 'history' => $order->statusHistory->map(fn (OrderStatusHistory $entry): array => [
                     'id' => $entry->id,
                     'from_label' => $entry->from_status ? Order::statusLabelFor($entry->from_status) : null,
@@ -227,6 +339,11 @@ class OrderController extends Controller
             'actions' => [
                 'manual_targets' => $manualTargets,
                 'can_cancel' => in_array(Order::STATUS_CANCELLED, $this->states->manualTargets($order->status), true),
+                'restock_choice_required' => in_array($order->status, [
+                    Order::STATUS_PAID,
+                    Order::STATUS_PROCESSING,
+                ], true),
+                'has_captured_payment' => $hasCapturedPayment,
                 'can_refund' => $refundablePayment !== null,
                 'refundable_amount' => $refundablePayment?->refundableAmount() ?? 0,
                 'refundable_amount_label' => Kes::format($refundablePayment?->refundableAmount() ?? 0),
@@ -234,16 +351,45 @@ class OrderController extends Controller
         ]);
     }
 
+    public function storeNote(Request $request, Order $order): RedirectResponse
+    {
+        if (is_string($request->input('body'))) {
+            $request->merge(['body' => trim((string) $request->input('body'))]);
+        }
+
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'min:2', 'max:2000'],
+        ], [
+            'body.required' => 'Write a note before saving it.',
+            'body.min' => 'Internal note must be at least 2 characters.',
+        ]);
+
+        $order->internalNotes()->create([
+            'user_id' => $request->user()?->id,
+            'body' => $validated['body'],
+        ]);
+
+        return back()->with('success', "Internal note added to order {$order->order_number}.");
+    }
+
     public function cancel(Request $request, Order $order): RedirectResponse
     {
         $validated = $request->validate([
             'note' => ['nullable', 'string', 'max:500'],
+            'restock' => ['sometimes', 'boolean'],
         ]);
 
         $previousStatus = $order->status;
+        $restock = array_key_exists('restock', $validated) ? (bool) $validated['restock'] : true;
+        $wasCaptured = $order->payments()->get()->contains(fn (Payment $payment): bool => $payment->hasCapturedFunds());
 
         try {
-            $updated = $this->payments->cancel($order, $request->user(), $validated['note'] ?? null);
+            $updated = $this->payments->cancel(
+                $order,
+                $request->user(),
+                $validated['note'] ?? null,
+                $restock,
+            );
         } catch (ValidationException $exception) {
             return back()->with('error', collect($exception->errors())->flatten()->first() ?? 'Order could not be cancelled.');
         }
@@ -252,6 +398,12 @@ class OrderController extends Controller
 
         if ($updated->stock_released_at !== null) {
             $message .= ' Any reserved stock was restored.';
+        } elseif (! $restock && in_array($previousStatus, [Order::STATUS_PAID, Order::STATUS_PROCESSING], true)) {
+            $message .= ' Stock was not restocked.';
+        }
+
+        if ($wasCaptured) {
+            $message .= ' Record the refund once the money has been returned.';
         }
 
         return redirect()
@@ -264,9 +416,19 @@ class OrderController extends Controller
         $validated = $request->validate([
             'status' => ['required', 'string'],
             'note' => ['nullable', 'string', 'max:500'],
+            'restock' => ['sometimes', 'boolean'],
+            'courier_name' => ['nullable', 'string', 'max:120'],
+            'tracking_reference' => ['nullable', 'string', 'max:120'],
+            'delivered_to' => ['nullable', 'string', 'max:120'],
         ]);
 
         $previousLabel = $order->statusLabel();
+        $extra = [
+            'restock' => array_key_exists('restock', $validated) ? (bool) $validated['restock'] : true,
+            'courier_name' => $validated['courier_name'] ?? null,
+            'tracking_reference' => $validated['tracking_reference'] ?? null,
+            'delivered_to' => $validated['delivered_to'] ?? null,
+        ];
 
         try {
             $updated = $this->payments->updateStatus(
@@ -274,6 +436,7 @@ class OrderController extends Controller
                 $validated['status'],
                 $request->user(),
                 $validated['note'] ?? null,
+                $extra,
             );
         } catch (ValidationException $exception) {
             return back()->with('error', collect($exception->errors())->flatten()->first() ?? 'Order status could not be updated.');

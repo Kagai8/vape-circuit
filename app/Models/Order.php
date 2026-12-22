@@ -37,6 +37,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'stock_confirmed_at',
     'cancelled_at',
     'refunded_at',
+    'courier_name',
+    'tracking_reference',
+    'dispatched_at',
+    'delivered_at',
+    'delivered_to',
 ])]
 class Order extends Model
 {
@@ -46,6 +51,12 @@ class Order extends Model
     public const STATUS_PENDING_PAYMENT = 'pending_payment';
 
     public const STATUS_PAID = 'paid';
+
+    public const STATUS_PROCESSING = 'processing';
+
+    public const STATUS_DISPATCHED = 'dispatched';
+
+    public const STATUS_DELIVERED = 'delivered';
 
     public const STATUS_PAYMENT_REVIEW = 'payment_review';
 
@@ -73,6 +84,8 @@ class Order extends Model
             'stock_confirmed_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'refunded_at' => 'datetime',
+            'dispatched_at' => 'datetime',
+            'delivered_at' => 'datetime',
         ];
     }
 
@@ -106,6 +119,11 @@ class Order extends Model
         return $this->hasMany(OrderStatusHistory::class)->orderBy('id');
     }
 
+    public function internalNotes(): HasMany
+    {
+        return $this->hasMany(OrderNote::class)->orderByDesc('id');
+    }
+
     public function isPendingPayment(): bool
     {
         return $this->status === self::STATUS_PENDING_PAYMENT;
@@ -114,6 +132,21 @@ class Order extends Model
     public function isPaid(): bool
     {
         return $this->status === self::STATUS_PAID;
+    }
+
+    public function isProcessing(): bool
+    {
+        return $this->status === self::STATUS_PROCESSING;
+    }
+
+    public function isDispatched(): bool
+    {
+        return $this->status === self::STATUS_DISPATCHED;
+    }
+
+    public function isDelivered(): bool
+    {
+        return $this->status === self::STATUS_DELIVERED;
     }
 
     public function isPaymentReview(): bool
@@ -152,6 +185,9 @@ class Order extends Model
         return match ($status) {
             self::STATUS_PENDING_PAYMENT => 'Awaiting payment',
             self::STATUS_PAID => 'Paid',
+            self::STATUS_PROCESSING => 'Processing',
+            self::STATUS_DISPATCHED => 'Dispatched',
+            self::STATUS_DELIVERED => 'Delivered',
             self::STATUS_PAYMENT_REVIEW => 'Payment under review',
             self::STATUS_EXPIRED => 'Reservation expired',
             self::STATUS_CANCELLED => 'Cancelled',
@@ -165,6 +201,9 @@ class Order extends Model
         return [
             self::STATUS_PENDING_PAYMENT,
             self::STATUS_PAID,
+            self::STATUS_PROCESSING,
+            self::STATUS_DISPATCHED,
+            self::STATUS_DELIVERED,
             self::STATUS_PAYMENT_REVIEW,
             self::STATUS_EXPIRED,
             self::STATUS_CANCELLED,

@@ -1,5 +1,9 @@
 <?php
 
+use App\Http\Controllers\Account\AddressController as AccountAddressController;
+use App\Http\Controllers\Account\OrderController as AccountOrderController;
+use App\Http\Controllers\Account\PasswordController as AccountPasswordController;
+use App\Http\Controllers\Account\ProfileController as AccountProfileController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Admin\AttributeController;
 use App\Http\Controllers\Admin\CategoryController;
@@ -8,6 +12,7 @@ use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\ProductImageController;
 use App\Http\Controllers\Admin\SettingsController;
+use App\Http\Controllers\Admin\StaffController as AdminStaffController;
 use App\Http\Controllers\Admin\StockController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\CartController;
@@ -45,6 +50,21 @@ Route::post('/payments/fake/checkout/{reference}', [PaymentController::class, 'f
 
 Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/account', AccountController::class)->name('account');
+    Route::get('/account/profile', [AccountProfileController::class, 'edit'])->name('account.profile.edit');
+    Route::patch('/account/profile', [AccountProfileController::class, 'update'])->name('account.profile.update');
+    Route::put('/account/password', [AccountPasswordController::class, 'update'])->name('account.password.update');
+
+    Route::get('/account/orders', [AccountOrderController::class, 'index'])->name('account.orders.index');
+    Route::get('/account/orders/{order}', [AccountOrderController::class, 'show'])->name('account.orders.show');
+    Route::get('/account/orders/{order}/invoice', [AccountOrderController::class, 'invoice'])->name('account.orders.invoice');
+
+    Route::get('/account/addresses', [AccountAddressController::class, 'index'])->name('account.addresses.index');
+    Route::get('/account/addresses/create', [AccountAddressController::class, 'create'])->name('account.addresses.create');
+    Route::post('/account/addresses', [AccountAddressController::class, 'store'])->name('account.addresses.store');
+    Route::get('/account/addresses/{address}/edit', [AccountAddressController::class, 'edit'])->name('account.addresses.edit');
+    Route::put('/account/addresses/{address}', [AccountAddressController::class, 'update'])->name('account.addresses.update');
+    Route::post('/account/addresses/{address}/default', [AccountAddressController::class, 'setDefault'])->name('account.addresses.default');
+    Route::delete('/account/addresses/{address}', [AccountAddressController::class, 'destroy'])->name('account.addresses.destroy');
 });
 
 Route::middleware(['auth', 'verified', 'role:admin|staff'])->group(function (): void {
@@ -57,6 +77,7 @@ Route::middleware(['auth', 'verified', 'role:admin|staff'])->group(function (): 
         });
 
         Route::middleware('permission:orders.manage')->group(function (): void {
+            Route::post('/orders/{order}/notes', [AdminOrderController::class, 'storeNote'])->name('orders.notes.store');
             Route::post('/orders/{order}/cancel', [AdminOrderController::class, 'cancel'])->name('orders.cancel');
             Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
             Route::post('/orders/{order}/refund', [AdminOrderController::class, 'refund'])->name('orders.refund');
@@ -119,6 +140,14 @@ Route::middleware(['auth', 'verified', 'role:admin|staff'])->group(function (): 
         Route::middleware('permission:settings.manage')->group(function (): void {
             Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
             Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
+        });
+
+        Route::middleware('permission:staff.manage')->group(function (): void {
+            Route::get('/staff', [AdminStaffController::class, 'index'])->name('staff.index');
+            Route::get('/staff/create', [AdminStaffController::class, 'create'])->name('staff.create');
+            Route::post('/staff', [AdminStaffController::class, 'store'])->name('staff.store');
+            Route::get('/staff/{user}/edit', [AdminStaffController::class, 'edit'])->name('staff.edit');
+            Route::put('/staff/{user}', [AdminStaffController::class, 'update'])->name('staff.update');
         });
     });
 });

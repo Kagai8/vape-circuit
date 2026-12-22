@@ -50,6 +50,29 @@ function presentPayment(order: OrderConfirmationPayload): PaymentPresentation {
         };
     }
 
+    if (
+        order.status === 'processing' ||
+        order.status === 'dispatched' ||
+        order.status === 'delivered'
+    ) {
+        const titles: Record<string, string> = {
+            processing: 'Preparing your order',
+            dispatched: 'Order dispatched',
+            delivered: 'Order delivered',
+        };
+
+        return {
+            tone: 'success',
+            tag: order.status_label,
+            title: titles[order.status] ?? order.status_label,
+            copy: payment.message,
+            showReason: false,
+            reasonPrefix: '',
+            payLabel: null,
+            showCheckAgain: false,
+        };
+    }
+
     if (order.status === 'payment_review') {
         return {
             tone: 'warning',
@@ -172,6 +195,10 @@ export default function OrderConfirmation({ order }: OrderConfirmationProps) {
 
     const presentation = presentPayment(order);
     const isPaid = order.status === 'paid';
+    const isFulfilling =
+        order.status === 'processing' ||
+        order.status === 'dispatched' ||
+        order.status === 'delivered';
     const isReview = order.status === 'payment_review';
     const isExpired = order.status === 'expired';
     const isCancelled = order.status === 'cancelled';
@@ -180,27 +207,31 @@ export default function OrderConfirmation({ order }: OrderConfirmationProps) {
 
     const eyebrow = isPaid
         ? 'Payment confirmed'
-        : isReview
-          ? 'Order under review'
-          : isExpired
-            ? 'Reservation expired'
-            : isCancelled
-              ? 'Order cancelled'
-              : isRefunded
-                ? 'Order refunded'
-                : 'Order received';
+        : isFulfilling
+          ? 'Order update'
+          : isReview
+            ? 'Order under review'
+            : isExpired
+              ? 'Reservation expired'
+              : isCancelled
+                ? 'Order cancelled'
+                : isRefunded
+                  ? 'Order refunded'
+                  : 'Order received';
 
     const heading = isPaid
         ? `Thanks, ${firstName} — your order is confirmed.`
-        : isReview
-          ? `Thanks, ${firstName} — we’re checking your payment.`
-          : isExpired
-            ? `Your reservation for ${order.order_number} has expired.`
-            : isCancelled
-              ? `Order ${order.order_number} was cancelled.`
-              : isRefunded
-                ? `Order ${order.order_number} was refunded.`
-                : `Thanks, ${firstName} — we have your order.`;
+        : isFulfilling
+          ? `Order ${order.order_number} is ${order.status_label.toLowerCase()}.`
+          : isReview
+            ? `Thanks, ${firstName} — we’re checking your payment.`
+            : isExpired
+              ? `Your reservation for ${order.order_number} has expired.`
+              : isCancelled
+                ? `Order ${order.order_number} was cancelled.`
+                : isRefunded
+                  ? `Order ${order.order_number} was refunded.`
+                  : `Thanks, ${firstName} — we have your order.`;
 
     const startPayment = () => {
         if (!order.payment.pay_url || processingPayment) {

@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Checkout\OrderLifecycleService;
 use App\Services\Checkout\OrderReservationService;
 use App\Services\Checkout\OrderStateMachine;
+use App\Services\Orders\OrderNotifier;
 use App\Services\Settings\StoreSettings;
 use App\Support\Kes;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,7 @@ class PaymentService
         private readonly OrderReservationService $reservations,
         private readonly OrderStateMachine $orderStates,
         private readonly PaymentNotifier $notifier,
+        private readonly OrderNotifier $orderNotifier,
         private readonly StoreSettings $settings,
     ) {}
 
@@ -397,31 +399,47 @@ class PaymentService
     }
 
     /**
-     * Cancel an unpaid or under-review order and restore any stock still held for it.
+     * Cancel an unfulfilled order, optionally reusing its stock back into inventory.
      *
      * @throws ValidationException
      */
-    public function cancel(Order $order, User $actor, ?string $note = null): Order
+    public function cancel(Order $order, User $actor, ?string $note = null, bool $restock = true): Order
     {
-        return DB::transaction(function () use ($order, $actor, $note): Order {
+        [$updated, $fromStatus] = DB::transaction(function () use ($order, $actor, $note, $restock): array {
             $locked = Order::query()->lockForUpdate()->find($order->id);
 
             if ($locked === null) {
                 throw ValidationException::withMessages(['order' => 'Order not found.']);
             }
 
-            return $this->cancelLocked($locked, $actor, $note);
+            $fromStatus = (string) $locked->status;
+            $updated = $this->cancelLocked($locked, $actor, $note, $restock);
+
+            return [$updated, $fromStatus];
         });
+
+        if ($fromStatus !== Order::STATUS_CANCELLED) {
+            $this->orderNotifier->statusChanged($updated, Order::STATUS_CANCELLED, $note);
+        }
+
+        return $updated;
     }
 
     /**
      * Apply a manual admin status change allowed by the order state machine.
      *
+     * @param  array<string, mixed>  $extra
+     *
      * @throws ValidationException
      */
-    public function updateStatus(Order $order, string $toStatus, User $actor, ?string $note = null): Order
-    {
-        return DB::transaction(function () use ($order, $toStatus, $actor, $note): Order {
+    public function updateStatus(
+        Order $order,
+        string $toStatus,
+        User $actor,
+        ?string $note = null,
+        array $extra = [],
+    ): Order {
+        [$updated, $fromStatus, $settledPayment] = DB::transaction(function () use ($order, $toStatus, $actor, $note, $extra): array {
             $locked = Order::query()->lockForUpdate()->find($order->id);
 
             if ($locked === null) {
@@ -438,19 +456,58 @@ class PaymentService
                 ]);
             }
 
+            $fromStatus = (string) $locked->status;
+
             if ($toStatus === Order::STATUS_CANCELLED) {
-                return $this->cancelLocked($locked, $actor, $note);
+                $updated = $this->cancelLocked($locked, $actor, $note, (bool) ($extra['restock'] ?? true));
+
+                return [$updated, $fromStatus, null];
             }
 
-            $attributes = ['paid_at' => $locked->paid_at ?? now()];
+            $attributes = [];
+            $settledPayment = null;
 
-            if ($locked->stock_confirmed_at === null && $locked->stock_released_at === null) {
-                $attributes['stock_confirmed_at'] = now();
+            if ($toStatus === Order::STATUS_PAID) {
+                $attributes['paid_at'] = $locked->paid_at ?? now();
+
+                if ($locked->stock_confirmed_at === null && $locked->stock_released_at === null) {
+                    $attributes['stock_confirmed_at'] = now();
+                }
+
+                $settledPayment = $this->markLatestPaymentAccepted($locked);
+            } elseif ($toStatus === Order::STATUS_PROCESSING) {
+                $attributes['paid_at'] = $locked->paid_at ?? now();
+            } elseif ($toStatus === Order::STATUS_DISPATCHED) {
+                $attributes['dispatched_at'] = now();
+
+                $courier = trim((string) ($extra['courier_name'] ?? ''));
+
+                if ($courier !== '') {
+                    $attributes['courier_name'] = Str::limit($courier, 120, '');
+                }
+
+                $tracking = trim((string) ($extra['tracking_reference'] ?? ''));
+
+                if ($tracking !== '') {
+                    $attributes['tracking_reference'] = Str::limit($tracking, 120, '');
+                }
+            } elseif ($toStatus === Order::STATUS_DELIVERED) {
+                $attributes['delivered_at'] = now();
+
+                $recipient = trim((string) ($extra['delivered_to'] ?? ''));
+
+                if ($recipient === '') {
+                    $recipient = trim((string) ($locked->delivery_address['name'] ?? $locked->customer_name));
+                }
+
+                if ($recipient !== '') {
+                    $attributes['delivered_to'] = Str::limit($recipient, 120, '');
+                }
             }
 
             $this->lifecycle->transition(
                 $locked,
-                Order::STATUS_PAID,
+                $toStatus,
                 'manual_status_update',
                 $note,
                 OrderStatusHistory::SOURCE_ADMIN,
@@ -458,19 +515,41 @@ class PaymentService
                 $attributes,
             );
 
-            return $locked;
+            return [$locked, $fromStatus, $settledPayment];
         });
+
+        if ($toStatus === Order::STATUS_PAID && $settledPayment !== null) {
+            $this->notifier->paymentConfirmed($updated->fresh('items') ?? $updated, $settledPayment);
+        } else {
+            $this->orderNotifier->statusChanged($updated, $toStatus, $note);
+        }
+
+        return $updated;
     }
 
-    private function cancelLocked(Order $order, User $actor, ?string $note): Order
+    private function cancelLocked(Order $order, User $actor, ?string $note, bool $restock = true): Order
     {
-        if (! in_array($order->status, [Order::STATUS_PENDING_PAYMENT, Order::STATUS_PAYMENT_REVIEW], true)) {
+        $previousStatus = (string) $order->status;
+
+        if (! in_array($previousStatus, [
+            Order::STATUS_PENDING_PAYMENT,
+            Order::STATUS_PAYMENT_REVIEW,
+            Order::STATUS_PAID,
+            Order::STATUS_PROCESSING,
+        ], true)) {
             throw ValidationException::withMessages([
                 'status' => "Order {$order->order_number} cannot be cancelled while it is {$order->statusLabel()}.",
             ]);
         }
 
-        $restored = $this->releaseReservedStock($order, $actor->id, 'order_cancelled', "Cancelled order {$order->order_number}");
+        $mustRestoreHeldStock = in_array($previousStatus, [
+            Order::STATUS_PENDING_PAYMENT,
+            Order::STATUS_PAYMENT_REVIEW,
+        ], true);
+        $shouldRestock = $mustRestoreHeldStock || $restock;
+        $restored = $shouldRestock
+            ? $this->releaseReservedStock($order, $actor->id, 'order_cancelled', "Cancelled order {$order->order_number}")
+            : 0;
 
         $attributes = ['cancelled_at' => now()];
         $noteText = $note !== null && trim($note) !== '' ? trim($note) : null;
@@ -478,6 +557,8 @@ class PaymentService
         if ($restored > 0) {
             $attributes['stock_released_at'] = now();
             $noteText = trim(($noteText !== null ? $noteText.' ' : '')."Reserved stock restored ({$restored} unit(s)).");
+        } elseif (! $shouldRestock) {
+            $noteText = trim(($noteText !== null ? $noteText.' ' : '').'Stock was not restocked.');
         }
 
         $this->lifecycle->transition(
@@ -491,6 +572,38 @@ class PaymentService
         );
 
         return $order;
+    }
+
+    private function markLatestPaymentAccepted(Order $order): ?Payment
+    {
+        $payment = Payment::query()
+            ->where('order_id', $order->id)
+            ->orderByDesc('id')
+            ->lockForUpdate()
+            ->first();
+
+        if ($payment === null) {
+            return null;
+        }
+
+        if (in_array($payment->status, [
+            Payment::STATUS_PENDING,
+            Payment::STATUS_FAILED,
+            Payment::STATUS_NEEDS_REVIEW,
+        ], true)) {
+            $this->payments->assert($payment->status, Payment::STATUS_SUCCESSFUL);
+
+            $payment->forceFill([
+                'status' => Payment::STATUS_SUCCESSFUL,
+                'paid_at' => $payment->paid_at ?? now(),
+                'failure_reason' => null,
+                'review_reason' => null,
+            ])->save();
+        }
+
+        $payment->refresh();
+
+        return $payment->hasCapturedFunds() ? $payment : null;
     }
 
     private function settleFailure(Order $order, Payment $payment, PaymentResult $result): PaymentOutcome

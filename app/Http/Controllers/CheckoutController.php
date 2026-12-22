@@ -47,12 +47,25 @@ class CheckoutController extends Controller
         }
 
         $user = $request->user();
+        $savedAddress = $user?->addresses()
+            ->orderByDesc('is_default')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->first();
 
         return Inertia::render('Checkout', [
             'cart' => $snapshot,
             'defaults' => [
-                'customer_name' => $user?->name ?? '',
+                'customer_name' => $savedAddress !== null ? $savedAddress->name : ($user?->name ?? ''),
                 'customer_email' => $user?->email ?? '',
+                'customer_phone' => $savedAddress?->phone ?? '',
+                'address_line1' => $savedAddress?->address_line1 ?? '',
+                'address_line2' => $savedAddress?->address_line2 ?? '',
+                'area' => $savedAddress?->area ?? '',
+                'city' => $savedAddress?->city ?? 'Nairobi',
+                'postal_code' => $savedAddress?->postal_code ?? '',
+                'delivery_notes' => $savedAddress?->delivery_notes ?? '',
+                'has_saved_address' => $savedAddress !== null,
             ],
             'idempotency_key' => (string) Str::uuid(),
             'reservation_minutes' => max(1, (int) config('storefront.checkout.reservation_minutes', 30)),

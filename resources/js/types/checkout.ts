@@ -33,6 +33,14 @@ export interface CheckoutPageProps {
     defaults: {
         customer_name: string;
         customer_email: string;
+        customer_phone: string;
+        address_line1: string;
+        address_line2: string;
+        area: string;
+        city: string;
+        postal_code: string;
+        delivery_notes: string;
+        has_saved_address: boolean;
     };
     idempotency_key: string;
     reservation_minutes: number;

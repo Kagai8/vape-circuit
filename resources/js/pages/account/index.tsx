@@ -20,18 +20,19 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import AccountLayout from '@/layouts/account-layout';
+import type { AddressPayload } from '@/types/account';
 import type { PasskeyItem, SharedPageProps } from '@/types';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ServerError, UserCancelledError } from '@laravel/passkeys';
 import { usePasskeyRegister } from '@laravel/passkeys/react';
 import {
+    ArrowRight,
     ArrowUpRight,
     Check,
     Fingerprint,
     KeyRound,
     MapPin,
     PackageSearch,
-    ShieldCheck,
     Trash2,
     UserRound,
 } from 'lucide-react';
@@ -41,25 +42,18 @@ import { toast } from 'sonner';
 interface AccountIndexProps {
     justVerified?: boolean;
     passkeys?: PasskeyItem[];
+    ordersCount?: number;
+    addressesCount?: number;
+    defaultAddress?: AddressPayload | null;
+    recentOrders?: Array<{
+        order_number: string;
+        url: string;
+        status: string;
+        status_label: string;
+        total_label: string;
+        placed_at_label: string | null;
+    }>;
 }
-
-const upcomingItems = [
-    {
-        label: 'Order history & tracking',
-        copy: 'Every order and its live delivery status in one place.',
-        icon: PackageSearch,
-    },
-    {
-        label: 'Saved delivery addresses',
-        copy: 'Save the places you order to most often.',
-        icon: MapPin,
-    },
-    {
-        label: 'Faster checkout',
-        copy: 'Your details carried over when you check out.',
-        icon: ShieldCheck,
-    },
-];
 
 function formatDate(value: string | null): string {
     if (!value) {
@@ -89,6 +83,10 @@ function csrfToken(): string {
 export default function AccountIndex({
     justVerified = false,
     passkeys = [],
+    ordersCount = 0,
+    addressesCount = 0,
+    defaultAddress = null,
+    recentOrders = [],
 }: AccountIndexProps) {
     const { auth } = usePage<SharedPageProps>().props;
     const user = auth?.user ?? null;
@@ -218,7 +216,7 @@ export default function AccountIndex({
                     </Alert>
                 )}
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 lg:grid-cols-2">
                     <Card>
                         <CardHeader>
                             <div className="flex items-center justify-between gap-3">
@@ -258,44 +256,123 @@ export default function AccountIndex({
                                     Verified
                                 </Badge>
                             </div>
+                            <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                                <Button asChild size="sm" variant="secondary">
+                                    <Link href="/account/profile">
+                                        Edit profile & password
+                                        <ArrowRight aria-hidden="true" />
+                                    </Link>
+                                </Button>
+                            </div>
                         </CardContent>
                     </Card>
 
                     <Card>
                         <CardHeader>
                             <div className="flex items-center justify-between gap-3">
-                                <CardTitle>What’s next</CardTitle>
-                                <Badge variant="soft">Coming soon</Badge>
+                                <CardTitle>Recent orders</CardTitle>
+                                <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
+                                    <PackageSearch
+                                        aria-hidden="true"
+                                        className="size-4.5"
+                                    />
+                                </span>
                             </div>
                             <CardDescription>
-                                The storefront is rolling out in stages. These
-                                unlock as the shop opens.
+                                {ordersCount === 0
+                                    ? 'You haven’t placed an order yet.'
+                                    : `${ordersCount} ${ordersCount === 1 ? 'order' : 'orders'} on your account.`}
                             </CardDescription>
                         </CardHeader>
-                        <CardContent>
-                            <ul className="grid gap-3">
-                                {upcomingItems.map((item) => (
-                                    <li
-                                        key={item.label}
-                                        className="flex items-start gap-3"
-                                    >
-                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-ink-soft">
-                                            <item.icon
-                                                aria-hidden="true"
-                                                className="size-4"
-                                            />
-                                        </span>
-                                        <div className="min-w-0">
-                                            <p className="text-sm font-semibold text-ink">
-                                                {item.label}
-                                            </p>
-                                            <p className="mt-0.5 text-[13px] leading-relaxed text-muted">
-                                                {item.copy}
-                                            </p>
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
+                        <CardContent className="grid gap-3">
+                            {recentOrders.length === 0 ? (
+                                <p className="rounded-xl border border-dashed border-line-strong bg-surface-subtle px-4 py-4 text-[13px] leading-relaxed text-muted">
+                                    Signed-in checkouts appear here with their
+                                    status and invoice.
+                                </p>
+                            ) : (
+                                <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+                                    {recentOrders.map((order) => (
+                                        <li key={order.order_number}>
+                                            <Link
+                                                href={order.url}
+                                                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3 transition-colors hover:bg-surface-subtle"
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="font-mono text-[12.5px] font-semibold text-ink">
+                                                        {order.order_number}
+                                                    </p>
+                                                    <p className="mt-0.5 text-[11.5px] text-muted">
+                                                        {order.placed_at_label ??
+                                                            '—'}
+                                                        {' · '}
+                                                        {order.total_label}
+                                                    </p>
+                                                </div>
+                                                <Badge variant="soft">
+                                                    {order.status_label}
+                                                </Badge>
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <div>
+                                <Button asChild size="sm" variant="outline">
+                                    <Link href="/account/orders">
+                                        View all orders
+                                        <ArrowRight aria-hidden="true" />
+                                    </Link>
+                                </Button>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <div className="flex items-center justify-between gap-3">
+                                <CardTitle>Default delivery address</CardTitle>
+                                <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
+                                    <MapPin
+                                        aria-hidden="true"
+                                        className="size-4.5"
+                                    />
+                                </span>
+                            </div>
+                            <CardDescription>
+                                {addressesCount === 0
+                                    ? 'No saved addresses yet.'
+                                    : `${addressesCount} saved ${addressesCount === 1 ? 'address' : 'addresses'} in your book.`}
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="grid gap-3">
+                            {defaultAddress ? (
+                                <div className="rounded-xl border border-line bg-surface-subtle px-3.5 py-3 text-[13px] leading-relaxed">
+                                    <p className="font-semibold text-ink">
+                                        {defaultAddress.label} ·{' '}
+                                        {defaultAddress.name}
+                                    </p>
+                                    <p className="mt-1 text-muted">
+                                        {defaultAddress.formatted}
+                                    </p>
+                                    <p className="mt-0.5 text-muted">
+                                        {defaultAddress.phone}
+                                    </p>
+                                </div>
+                            ) : (
+                                <p className="rounded-xl border border-dashed border-line-strong bg-surface-subtle px-3.5 py-3 text-[13px] leading-relaxed text-muted">
+                                    Save an address to prefill your checkout
+                                    details next time.
+                                </p>
+                            )}
+                            <div>
+                                <Button asChild size="sm" variant="outline">
+                                    <Link href="/account/addresses">
+                                        Manage addresses
+                                        <ArrowRight aria-hidden="true" />
+                                    </Link>
+                                </Button>
+                            </div>
                         </CardContent>
                     </Card>
                 </div>
