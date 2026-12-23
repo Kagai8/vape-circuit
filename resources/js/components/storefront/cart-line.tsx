@@ -1,4 +1,9 @@
 import { ProductImage } from '@/components/storefront/product-image';
+import {
+    trackAddToCart,
+    trackRemoveFromCart,
+    type AnalyticsItem,
+} from '@/lib/analytics';
 import type { CartLine } from '@/types';
 import { Link, router } from '@inertiajs/react';
 import { ImageOff, Minus, Plus, Trash2 } from 'lucide-react';
@@ -9,6 +14,19 @@ interface CartLineRowProps {
     line: CartLine;
     compact?: boolean;
     onNavigate?: () => void;
+}
+
+export function cartLineAnalytics(
+    line: CartLine,
+    quantity = line.quantity,
+): AnalyticsItem {
+    return {
+        item_id: line.sku || String(line.variant_id),
+        item_name: line.product_name,
+        item_variant: line.variant_name,
+        price: line.unit_price,
+        quantity,
+    };
 }
 
 export function CartLineRow({
@@ -25,12 +43,24 @@ export function CartLineRow({
             return;
         }
 
+        const previousQuantity = line.quantity;
+        const delta = Math.abs(quantity - previousQuantity);
+
         setBusy(true);
         router.patch(
             `/cart/items/${line.id}`,
             { quantity },
             {
                 preserveScroll: true,
+                onSuccess: () => {
+                    if (delta > 0) {
+                        if (quantity > previousQuantity) {
+                            trackAddToCart(cartLineAnalytics(line, delta));
+                        } else {
+                            trackRemoveFromCart(cartLineAnalytics(line, delta));
+                        }
+                    }
+                },
                 onError: (errors) =>
                     toast.error(
                         errors.quantity ??
@@ -50,6 +80,7 @@ export function CartLineRow({
         setBusy(true);
         router.delete(`/cart/items/${line.id}`, {
             preserveScroll: true,
+            onSuccess: () => trackRemoveFromCart(cartLineAnalytics(line)),
             onError: (errors) =>
                 toast.error(
                     errors.cart ??

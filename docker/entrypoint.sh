@@ -11,9 +11,20 @@
 set -e
 
 # ---------------------------------------------------------------- guard rails
-if [ "$APP_ENV" = "production" ] && [ -z "$APP_KEY" ]; then
-    echo "[entrypoint] APP_KEY is empty. Refusing to start in production." >&2
-    exit 1
+if [ "$APP_ENV" = "production" ]; then
+    if [ -z "$APP_KEY" ]; then
+        echo "[entrypoint] APP_KEY is empty. Refusing to start in production." >&2
+        exit 1
+    fi
+
+    app_debug_lower="$(printf '%s' "${APP_DEBUG:-false}" | tr '[:upper:]' '[:lower:]')"
+
+    case "$app_debug_lower" in
+        true|1|yes|on)
+            echo "[entrypoint] APP_DEBUG must be false in production. Refusing to start." >&2
+            exit 1
+            ;;
+    esac
 fi
 
 # ------------------------------------------------------------- dynamic port
@@ -93,18 +104,19 @@ fi
 
 # ------------------------------------------------------------- warm caches
 # Cached here rather than at build time so container env vars are honoured.
-# route:cache is intentionally omitted because routes/web.php defines a closure
-# in routes/console.php and future dynamic CMS routes may not be cacheable.
+# All web routes are cacheable, so route:cache is part of the production boot.
 if [ "$SKIP_CACHE" = "true" ]; then
     # Dev overlay (docker-compose.dev.yml): the code is bind-mounted, so cached
     # config/views would go stale the moment a file is saved.
     echo "[entrypoint] SKIP_CACHE=true -> clearing caches instead of caching."
     php artisan config:clear >/dev/null
     php artisan event:clear >/dev/null 2>&1 || true
+    php artisan route:clear >/dev/null 2>&1 || true
     php artisan view:clear >/dev/null
 else
     php artisan config:cache
     php artisan event:cache
+    php artisan route:cache
     php artisan view:cache
 fi
 
@@ -117,7 +129,7 @@ if [ "$RUN_WORKERS" = "true" ]; then
     echo "[entrypoint] RUN_WORKERS=true -> starting queue worker and scheduler."
     (
         while true; do
-            php artisan queue:work --tries=3 --timeout=90 --sleep=3 \
+            php artisan queue:work --tries=3 --timeout=90 --sleep=3 --backoff=10 --max-time=3600 \
                 || echo "[entrypoint] queue worker exited; restarting in 5s." >&2
             sleep 5
         done

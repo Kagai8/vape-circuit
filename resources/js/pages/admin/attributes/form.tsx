@@ -99,7 +99,7 @@ export default function AttributeForm({
             }
             active="catalogue"
         >
-            <form onSubmit={submit} className="grid gap-5 xl:max-w-3xl">
+            <form onSubmit={submit} className="grid grid-cols-1 gap-5 xl:max-w-3xl">
                 {(clientError !== null || errorSummary.length > 0) && (
                     <Alert
                         variant="danger"
@@ -126,8 +126,8 @@ export default function AttributeForm({
                                 : 'Attributes are available to every product in the editor as soon as you save.'}
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="grid gap-4">
-                        <div className="grid gap-4 sm:grid-cols-2">
+                    <CardContent className="grid grid-cols-1 gap-4">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <Field
                                 label="Name"
                                 htmlFor="attribute-name"
@@ -163,7 +163,7 @@ export default function AttributeForm({
                             </Field>
                         </div>
 
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <Field
                                 label="Type"
                                 htmlFor="attribute-type"
@@ -211,7 +211,7 @@ export default function AttributeForm({
                             </Field>
                         </div>
 
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <Field
                                 label="Position"
                                 htmlFor="attribute-position"

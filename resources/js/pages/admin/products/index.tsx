@@ -1,3 +1,4 @@
+import { ExportMenu } from '@/components/admin/export-menu';
 import { ProductImage } from '@/components/storefront/product-image';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,6 +23,7 @@ import {
     Pencil,
     Plus,
     Search,
+    SlidersHorizontal,
     Star,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
@@ -37,6 +39,8 @@ interface AdminProductRow {
     price_label: string;
     variants_count: number;
     total_stock: number;
+    has_low_stock: boolean;
+    has_out_of_stock: boolean;
     image: ProductImagePayload | null;
     updated_at: string | null;
 }
@@ -47,6 +51,7 @@ interface ProductsIndexProps {
         q: string;
         status: string | null;
         category: number | null;
+        stock: string | null;
     };
     categories: Array<{ id: number; label: string; is_active: boolean }>;
     statuses: string[];
@@ -66,6 +71,7 @@ export default function ProductsIndex({
     const [category, setCategory] = useState(
         filters.category != null ? String(filters.category) : '',
     );
+    const [stock, setStock] = useState(filters.stock ?? '');
 
     const apply = (event?: FormEvent) => {
         event?.preventDefault();
@@ -83,6 +89,10 @@ export default function ProductsIndex({
             query.category = category;
         }
 
+        if (stock !== '') {
+            query.stock = stock;
+        }
+
         router.get('/admin/products', query, {
             preserveState: true,
             preserveScroll: true,
@@ -94,13 +104,15 @@ export default function ProductsIndex({
         setQ('');
         setStatus('');
         setCategory('');
+        setStock('');
         router.get('/admin/products', {}, { replace: true });
     };
 
     const hasFilters =
         filters.q !== '' ||
         filters.status !== null ||
-        filters.category !== null;
+        filters.category !== null ||
+        filters.stock !== null;
 
     return (
         <AdminLayout
@@ -108,7 +120,7 @@ export default function ProductsIndex({
             description="Every product in the catalogue, with its variants, stock and storefront status."
             active="catalogue"
         >
-            <div className="grid gap-5">
+            <div className="grid grid-cols-1 gap-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <form
                         onSubmit={apply}
@@ -164,6 +176,19 @@ export default function ProductsIndex({
                                 </option>
                             ))}
                         </select>
+                        <label className="sr-only" htmlFor="filter-stock">
+                            Stock level
+                        </label>
+                        <select
+                            id="filter-stock"
+                            value={stock}
+                            onChange={(event) => setStock(event.target.value)}
+                            className={`${selectClass} sm:w-40`}
+                        >
+                            <option value="">All stock levels</option>
+                            <option value="low">Low stock</option>
+                            <option value="out">Out of stock</option>
+                        </select>
                         <div className="flex items-center gap-2">
                             <Button type="submit" size="sm" variant="secondary">
                                 Filter
@@ -181,12 +206,21 @@ export default function ProductsIndex({
                         </div>
                     </form>
 
-                    <Button asChild size="sm">
-                        <Link href="/admin/products/create">
-                            <Plus aria-hidden="true" />
-                            New product
-                        </Link>
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <ExportMenu table="products" />
+                        <Button asChild size="sm" variant="outline">
+                            <Link href="/admin/products/bulk">
+                                <SlidersHorizontal aria-hidden="true" />
+                                Bulk price &amp; stock
+                            </Link>
+                        </Button>
+                        <Button asChild size="sm">
+                            <Link href="/admin/products/create">
+                                <Plus aria-hidden="true" />
+                                New product
+                            </Link>
+                        </Button>
+                    </div>
                 </div>
 
                 <p className="text-sm text-muted">
@@ -288,17 +322,35 @@ export default function ProductsIndex({
                                             {product.variants_count}
                                         </TableCell>
                                         <TableCell>
-                                            <Badge
-                                                variant={
-                                                    product.total_stock > 0
-                                                        ? 'success'
-                                                        : 'danger'
-                                                }
-                                            >
-                                                {product.total_stock > 0
-                                                    ? `${product.total_stock} in stock`
-                                                    : 'Out of stock'}
-                                            </Badge>
+                                            <div className="flex flex-wrap gap-1">
+                                                <Badge
+                                                    variant={
+                                                        product.has_out_of_stock ||
+                                                        product.total_stock <= 0
+                                                            ? 'danger'
+                                                            : product.has_low_stock
+                                                              ? 'warning'
+                                                              : 'success'
+                                                    }
+                                                >
+                                                    {product.total_stock > 0
+                                                        ? `${product.total_stock} in stock`
+                                                        : 'Out of stock'}
+                                                </Badge>
+                                                {product.total_stock > 0 &&
+                                                    product.has_out_of_stock && (
+                                                        <Badge variant="danger">
+                                                            Some out
+                                                        </Badge>
+                                                    )}
+                                                {product.total_stock > 0 &&
+                                                    !product.has_out_of_stock &&
+                                                    product.has_low_stock && (
+                                                        <Badge variant="warning">
+                                                            Low
+                                                        </Badge>
+                                                    )}
+                                            </div>
                                         </TableCell>
                                         <TableCell>
                                             <Badge
@@ -352,10 +404,26 @@ export default function ProductsIndex({
                 <Pagination
                     currentPage={products.current_page}
                     lastPage={products.last_page}
-                    hrefForPage={(page) =>
-                        products.links[page]?.url ??
-                        `/admin/products?page=${page}`
-                    }
+                    hrefForPage={(page) => {
+                        const params = new URLSearchParams();
+                        if (filters.q) {
+                            params.set('q', filters.q);
+                        }
+                        if (filters.status) {
+                            params.set('status', filters.status);
+                        }
+                        if (filters.category != null) {
+                            params.set('category', String(filters.category));
+                        }
+                        if (filters.stock) {
+                            params.set('stock', filters.stock);
+                        }
+                        if (page > 1) {
+                            params.set('page', String(page));
+                        }
+                        const query = params.toString();
+                        return `/admin/products${query ? `?${query}` : ''}`;
+                    }}
                 />
             </div>
         </AdminLayout>

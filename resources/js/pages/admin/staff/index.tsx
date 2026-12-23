@@ -1,3 +1,4 @@
+import { ExportMenu } from '@/components/admin/export-menu';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -100,8 +101,11 @@ export default function StaffIndex({
             description="Create accounts for the team and choose whether each person is an administrator or staff."
             active="staff"
         >
-            <div className="grid gap-5">
-                <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-5">
+                <div className="flex justify-end">
+                    <ExportMenu table="staff" />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <Card className="p-4">
                         <p className="font-mono text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">
                             Team accounts
@@ -131,9 +135,9 @@ export default function StaffIndex({
                 <Card className="p-4">
                     <form
                         onSubmit={applyFilters}
-                        className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem_auto] sm:items-end"
+                        className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_11rem_auto] sm:items-end"
                     >
-                        <div className="grid gap-1.5">
+                        <div className="grid grid-cols-1 gap-1.5">
                             <Label htmlFor="staff-search">Search</Label>
                             <Input
                                 id="staff-search"
@@ -145,7 +149,7 @@ export default function StaffIndex({
                                 placeholder="Search by name or email"
                             />
                         </div>
-                        <div className="grid gap-1.5">
+                        <div className="grid grid-cols-1 gap-1.5">
                             <Label htmlFor="staff-role-filter">Role</Label>
                             <select
                                 id="staff-role-filter"
@@ -297,8 +301,8 @@ export default function StaffIndex({
                         </ul>
                         <div className="border-t border-line px-4 py-3 sm:px-5">
                             <p className="text-xs text-muted">
-                                Showing {staff.from}–{staff.to} of{' '}
-                                {staff.total} team{' '}
+                                Showing {staff.from}–{staff.to} of {staff.total}{' '}
+                                team{' '}
                                 {staff.total === 1 ? 'account' : 'accounts'}.
                             </p>
                         </div>
@@ -314,10 +318,10 @@ export default function StaffIndex({
                 )}
 
                 <Alert variant="info" title="How permissions work">
-                    Administrators can manage store settings, import
-                    catalogues and manage team accounts. Staff can handle
-                    products, stock, orders and customer enquiries, but cannot
-                    change settings or team access.
+                    Administrators can manage store settings, import catalogues
+                    and manage team accounts. Staff can handle products, stock,
+                    orders and customer enquiries, but cannot change settings or
+                    team access.
                 </Alert>
             </div>
         </AdminLayout>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ProductSaveRequest;
+use App\Services\Audit\AuditLogger;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\Product;
@@ -28,6 +29,8 @@ class ProductController extends Controller
         $status = is_string($status) && in_array($status, Product::STATUSES, true) ? $status : null;
         $categoryId = $request->query('category');
         $categoryId = is_numeric($categoryId) ? (int) $categoryId : null;
+        $stock = $request->query('stock');
+        $stock = is_string($stock) && in_array($stock, ['low', 'out'], true) ? $stock : null;
 
         $query = Product::query()
             ->with(['category.parent', 'images'])
@@ -35,6 +38,8 @@ class ProductController extends Controller
             ->withMin('variants as min_price', 'price')
             ->withMax('variants as max_price', 'price')
             ->withSum('variants as total_stock', 'stock')
+            ->withExists(['variants as has_low_stock' => fn ($variants) => $variants->where('is_active', true)->where('stock', '>', 0)->whereColumn('stock', '<=', 'low_stock_threshold')])
+            ->withExists(['variants as has_out_of_stock' => fn ($variants) => $variants->where('is_active', true)->where('stock', '<=', 0)])
             ->orderByDesc('created_at')
             ->orderByDesc('id');
 
@@ -48,6 +53,12 @@ class ProductController extends Controller
 
         if ($status !== null) {
             $query->where('status', $status);
+        }
+
+        if ($stock === 'low') {
+            $query->whereHas('variants', fn ($variants) => $variants->where('is_active', true)->where('stock', '>', 0)->whereColumn('stock', '<=', 'low_stock_threshold'));
+        } elseif ($stock === 'out') {
+            $query->whereHas('variants', fn ($variants) => $variants->where('is_active', true)->where('stock', '<=', 0));
         }
 
         if ($categoryId !== null) {
@@ -85,6 +96,8 @@ class ProductController extends Controller
                 'price_label' => $max > $min ? Kes::format($min).' – '.Kes::format($max) : Kes::format($min),
                 'variants_count' => (int) $product->variants_count,
                 'total_stock' => (int) ($product->total_stock ?? 0),
+                'has_low_stock' => (bool) $product->has_low_stock,
+                'has_out_of_stock' => (bool) $product->has_out_of_stock,
                 'image' => $product->images->first()?->payload(),
                 'updated_at' => $product->updated_at?->toDateString(),
             ];
@@ -96,6 +109,7 @@ class ProductController extends Controller
                 'q' => $q,
                 'status' => $status,
                 'category' => $categoryId,
+                'stock' => $stock,
             ],
             'categories' => $this->flatCategories(),
             'statuses' => Product::STATUSES,
@@ -112,9 +126,10 @@ class ProductController extends Controller
         ]);
     }
 
-    public function store(ProductSaveRequest $request): RedirectResponse
+    public function store(ProductSaveRequest $request, AuditLogger $audit): RedirectResponse
     {
         $product = $this->persist(new Product, $request);
+        $audit->record($request, 'product.created', "Created product “{$product->name}”", $product, $this->auditSnapshot($product, $request));
 
         return redirect()
             ->route('admin.products.edit', $product)
@@ -182,6 +197,7 @@ class ProductController extends Controller
                     'price' => (float) $variant->price,
                     'compare_at_price' => $variant->compare_at_price !== null ? (float) $variant->compare_at_price : null,
                     'stock' => (int) $variant->stock,
+                    'low_stock_threshold' => (int) ($variant->low_stock_threshold ?? 5),
                     'is_active' => (bool) $variant->is_active,
                     'options' => $options,
                 ];
@@ -215,9 +231,11 @@ class ProductController extends Controller
         ]);
     }
 
-    public function update(ProductSaveRequest $request, Product $product): RedirectResponse
+    public function update(ProductSaveRequest $request, Product $product, AuditLogger $audit): RedirectResponse
     {
         $this->persist($product, $request);
+        $product->refresh();
+        $audit->record($request, 'product.updated', "Updated product “{$product->name}”", $product, $this->auditSnapshot($product, $request));
 
         return redirect()
             ->route('admin.products.edit', $product)
@@ -393,6 +411,9 @@ class ProductController extends Controller
                     ? round((float) $variantData['compare_at_price'], 2)
                     : null,
                 'stock' => (int) $variantData['stock'],
+                'low_stock_threshold' => isset($variantData['low_stock_threshold']) && $variantData['low_stock_threshold'] !== '' && $variantData['low_stock_threshold'] !== null
+                    ? max(0, (int) $variantData['low_stock_threshold'])
+                    : 5,
                 'is_active' => (bool) ($variantData['is_active'] ?? true),
                 'option_signature' => $groupCount > 0 ? implode('|', $signatureParts) : '',
                 'position' => $position,
@@ -433,6 +454,31 @@ class ProductController extends Controller
         foreach ($existingVariants as $variant) {
             $variant->delete();
         }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function auditSnapshot(Product $product, ProductSaveRequest $request): array
+    {
+        $variants = $product->variants()->get()
+            ->map(fn (ProductVariant $variant): array => [
+                'sku' => $variant->sku,
+                'price' => (float) $variant->price,
+                'stock' => (int) $variant->stock,
+                'low_stock_threshold' => (int) $variant->low_stock_threshold,
+                'is_active' => (bool) $variant->is_active,
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'status' => $product->status,
+            'category_id' => $product->category_id,
+            'is_featured' => (bool) $product->is_featured,
+            'stock_note' => $request->input('stock_note'),
+            'variants' => $variants,
+        ];
     }
 
     private function uniqueSlug(string $slugInput, string $name, ?int $ignoreId): string

@@ -68,7 +68,7 @@ After that, the daily routine above builds nothing and starts in seconds. On a c
 | --- | --- | --- | --- |
 | `app` | 8100 | 8080 | Apache + PHP; the only service that runs migrations |
 | `db` | 5435 | 5432 | PostgreSQL 18 (`postgres:18-alpine`), volume `pgdata` |
-| `mailpit` | 8027 | 8025 | Mailpit web inbox for every outgoing email |
+| `mailpit` | 8027 | 8025 | Local email capture for every outgoing email |
 | `queue` | — | — | `queue:work` for emails and background jobs |
 | `scheduler` | — | — | `schedule:work` for scheduled tasks (exactly one replica) |
 | Vite | 5173 | — | Host dev server (`npm run dev`), HMR for React/Tailwind |
@@ -79,6 +79,39 @@ PostgreSQL credentials (local only): user `inventory`, password `secret`. Databa
 - `vape-circuit-testing` — dedicated PHPUnit database, created once by `docker/postgres/init/01-testing-database.sql` when the `pgdata` volume is first initialised. Tests use `RefreshDatabase` and never touch dev data.
 
 Health check: `GET /up` returns `200 OK` (used by the container healthcheck and safe to open in a browser).
+
+## SMS (Africa's Talking)
+
+Transactional order SMS and bulk offer campaigns are built in under **Admin → SMS offers** (`/admin/sms`) and **Admin → Settings → SMS & offers** (`/admin/settings`). The default provider is Africa's Talking; a `log` provider is available for local/testing only and never sends real messages.
+
+1. In the [Africa's Talking dashboard](https://account.africastalking.com/), open **Settings → API Key** and copy the key for either sandbox or live.
+2. In the app, go to **Admin → Settings → SMS & offers**, choose the provider and environment (`sandbox` for testing, `live` for production), paste the API key, and save. Keys are stored encrypted in the database and are never logged or shown back in full.
+3. Sandbox: the username is always `sandbox` (forced by the form). Create a simulated number on the Africa's Talking simulator at <https://simulator.africastalking.com:1517/>, then send a test SMS from `/admin/sms` or run `php artisan app:sms-test +2547XXXXXXXX` and watch it arrive in the simulator.
+4. Live: enter your live Africa's Talking username, API key, and an approved alphanumeric sender ID (max 11 characters, no spaces). The sender ID must be registered and approved in the Africa's Talking dashboard; if left blank Africa's Talking uses a shared sender.
+5. Order SMS notifications are controlled by the **Order placed SMS** and **Payment & status SMS** toggles in settings. They send on order placement, payment confirmation/review, dispatch (including courier and tracking), delivery, cancellation, and refund status changes.
+6. Bulk offers on `/admin/sms`: compose a message, choose an audience segment (all customers, inactive 30/60/90 days, e-liquid buyers, device buyers) or paste a manual recipient list (comma, semicolon or whitespace separated; formatted Kenyan numbers like `0712 345 678` are accepted), pick a saved template, optionally schedule it for later, and see the recipient/part estimate and estimated cost before sending. The opt-out registry skips opted-out numbers for every campaign and manual send. Campaigns scheduled for later are queued by the scheduler running `sms:dispatch-scheduled` every minute (`schedule:work` in the `scheduler` service). Track delivery per recipient and retry failed messages.
+
+Useful commands and environment variables:
+
+```sh
+docker compose exec app php artisan app:sms-test +2547XXXXXXXX --message="Test from Vape Circuit"
+docker compose exec app php artisan ops-check
+```
+
+Environment fallbacks (used when no key is saved in Admin Settings): `SMS_PROVIDER=africastalking|log`, `AFRICASTALKING_API_KEY`, `AFRICASTALKING_USERNAME` (force `sandbox` for sandbox), `AFRICASTALKING_ENVIRONMENT=sandbox|live`, `AFRICASTALKING_SENDER_ID`, `SMS_NOTIFY_ORDER_PLACED`, `SMS_NOTIFY_ORDER_STATUS`, `SMS_CAMPAIGN_BATCH_SIZE`. Never commit real keys to `.env` files or paste them into chat.
+
+## Admin workflow tools
+
+- **Customers** (`/admin/customers`): searchable list grouped by email with order count, lifetime value, last order and account/guest flag. The customer page shows order history, internal notes, a quick "New order for customer" link and "Resend latest receipt" action (requires `customers.view` / `customers.manage`).
+- **Fulfilment** (`/admin/orders`): queue tabs for Awaiting packing, Dispatch today, In transit and Delivered. Select orders to bulk-mark processing/dispatched/delivered, optionally adding courier, tracking reference and a note. Every order has a printable packing slip at `/admin/orders/{order}/packing-slip`.
+- **Manual and phone orders** (`/admin/orders/create`, from the Orders page or a customer page): pick products and quantity, delivery or pickup, record clean/unpaid or paid upfront, auto-link an existing customer account by email, and later record a manual payment (cash, M-Pesa, bank transfer, card, other) or link a registered account from the order page.
+- **Stock alerts and bulk editing** (`/admin/products/bulk`): set a per-variant low-stock threshold on the product form. The dashboard lists low/out-of-stock variants with reserved stock, product filters include Low stock / Out of stock, and the bulk editor updates price, stock and threshold for up to 100 variants at once with audit details.
+- **Order communication log**: each order page lists every email and SMS sent for it (queued/sent/failed with errors) and can resend the receipt or current status email.
+- **Content previews and links**: preview draft pages at `/admin/content/pages/{page}/preview` and the draft homepage at `/admin/content/homepage/preview` (admin-only, noindex, includes inactive/scheduled sections). `/admin/content/links` checks page bodies, homepage sections, navigation and announcement links for broken internal targets.
+- **Audit trail** (`/admin/activity`, permission `audit.view`, admin only): filterable log of admin changes (prices, stock, order status/refunds, manual payments, settings, SMS opt-outs, notes, failed-job actions) with expandable property details. Secrets and tokens are stripped before saving.
+- **Setup and operations**: the admin dashboard shows a health checklist for Mail, Payments, Delivery, SMS, Storage and Queue (with test email and test SMS actions). `/admin/operations` lists failed jobs with retry/delete, queue backlog and backup status, plus a restore runbook. Backup status reads `BACKUP_STATUS_DIR` (default `backups/`), expecting `backup-*` folders with database dump, uploads archive and optional `SHA256SUMS`/`manifest.txt`; set the env var if the host backup directory is mounted elsewhere.
+
+Role permissions are seeded by `RolesAndPermissionsSeeder`: staff get catalogue, stock, order and customer permissions, while `audit.view` is admin-only. Re-run `php artisan db:seed --class=RolesAndPermissionsSeeder` after pulling permission changes.
 
 ## Two ways to run the stack
 

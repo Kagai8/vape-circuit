@@ -10,6 +10,8 @@ final readonly class DeliveryQuoteRequest
         public ?string $area = null,
         public string $city = 'Nairobi',
         public ?string $postalCode = null,
+        public ?float $latitude = null,
+        public ?float $longitude = null,
     ) {}
 
     public function formatted(): string
@@ -34,6 +36,8 @@ final readonly class DeliveryQuoteRequest
             'area' => $this->area !== null && trim($this->area) !== '' ? trim($this->area) : null,
             'city' => trim($this->city),
             'postal_code' => $this->postalCode !== null && trim($this->postalCode) !== '' ? trim($this->postalCode) : null,
+            'latitude' => $this->latitude,
+            'longitude' => $this->longitude,
         ];
     }
 }

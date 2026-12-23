@@ -37,7 +37,7 @@ class PaymentController extends Controller
         }
 
         try {
-            $payment = $this->payments->beginPayment($order);
+            $payment = $this->payments->beginPayment($order, $order->payment_method);
         } catch (ValidationException $exception) {
             return $this->returnToOrder($order, $request, null, [
                 'error' => collect($exception->errors())->flatten()->first() ?? 'Online payment is not available for this order.',

@@ -40,7 +40,7 @@ export const defaultNavItems: NavItem[] = [
 ];
 
 export function Header({
-    navItems = defaultNavItems,
+    navItems,
     overlay = false,
 }: {
     navItems?: NavItem[];
@@ -48,6 +48,11 @@ export function Header({
 }) {
     const page = usePage<SharedPageProps>();
     const user = page.props.auth?.user ?? null;
+    const storefront = page.props.storefront;
+    const announcement = storefront?.announcement ?? null;
+    const sharedNav = storefront?.navigation?.header ?? [];
+    const sourceNav =
+        navItems ?? (sharedNav.length > 0 ? sharedNav : defaultNavItems);
     const pathname = page.url.split('?')[0].split('#')[0];
     const isHome = pathname === '/';
     const isCatalogue =
@@ -72,7 +77,7 @@ export function Header({
         return () => window.removeEventListener('scroll', onScroll);
     }, [overlay]);
 
-    const resolvedNav = navItems.map((item) =>
+    const resolvedNav = sourceNav.map((item) =>
         item.label === 'Shop' ? { ...item, href: '/shop' } : item,
     );
 
@@ -83,6 +88,19 @@ export function Header({
     return (
         <>
             <header className={`${navClass} vc-surface`}>
+                {announcement && (
+                    <div
+                        className="vc-announcement"
+                        role="region"
+                        aria-label="Store announcement"
+                    >
+                        {announcement.href ? (
+                            <a href={announcement.href}>{announcement.text}</a>
+                        ) : (
+                            <span>{announcement.text}</span>
+                        )}
+                    </div>
+                )}
                 <div className="vc-nav-in">
                     <button
                         type="button"
@@ -96,13 +114,19 @@ export function Header({
                     </button>
 
                     <nav aria-label="Primary" className="vc-nav-links">
-                        {resolvedNav.map((item) =>
+                        {resolvedNav.map((item, index) =>
                             item.href.includes('#') ? (
-                                <a key={item.label} href={item.href}>
+                                <a
+                                    key={`${item.href}-${index}`}
+                                    href={item.href}
+                                >
                                     {item.label}
                                 </a>
                             ) : (
-                                <Link key={item.label} href={item.href}>
+                                <Link
+                                    key={`${item.href}-${index}`}
+                                    href={item.href}
+                                >
                                     {item.label}
                                 </Link>
                             ),
@@ -131,7 +155,18 @@ export function Header({
                             </Link>
                         )}
                         <CartButton />
-                        {user && <AccountMenu user={user} />}
+                        {user ? (
+                            <AccountMenu user={user} />
+                        ) : (
+                            <div className="vc-nav-auth">
+                                <Link href="/login" className="vc-nav-signin">
+                                    Sign in
+                                </Link>
+                                <Link href="/register" className="vc-pill">
+                                    Sign up
+                                </Link>
+                            </div>
+                        )}
                     </div>
                 </div>
             </header>

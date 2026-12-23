@@ -9,25 +9,73 @@ import {
 } from '@/components/ui/card';
 import AdminLayout from '@/layouts/admin-layout';
 import type { SharedPageProps } from '@/types';
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
+    Activity,
+    AlertTriangle,
     ArrowUpRight,
-    Check,
+    CheckCircle2,
+    ClipboardList,
     Fingerprint,
+    History,
     MessageSquareText,
     Package,
     PenLine,
+    Plus,
     ReceiptText,
+    RefreshCw,
+    Send,
     Settings,
     ShieldCheck,
     UserCog,
     Users,
+    Wrench,
+    XCircle,
 } from 'lucide-react';
+import { useState } from 'react';
+
+interface HealthItem {
+    key: string;
+    label: string;
+    status: 'ok' | 'warn' | 'fail' | string;
+    detail: string;
+    action: { url: string; label: string };
+    test: string | null;
+}
 
 interface AdminIndexProps {
     access: {
         roles: string[];
         permissions: string[];
+    };
+    health: {
+        summary: { ok: number; warn: number; fail: number; ready: boolean };
+        items: HealthItem[];
+    };
+    test_email_url: string;
+    inventory: {
+        low_count: number;
+        out_count: number;
+        bulk_url: string;
+        variants: Array<{
+            id: number;
+            sku: string;
+            product_name: string;
+            variant_name: string | null;
+            stock: number;
+            reserved: number;
+            threshold: number;
+            is_out: boolean;
+            edit_url: string | null;
+        }>;
+    };
+    links: {
+        customers: string;
+        orders_queue: string;
+        manual_order: string;
+        operations: string;
+        activity: string;
+        link_checker: string;
     };
 }
 
@@ -35,42 +83,68 @@ const modules: Array<{
     title: string;
     copy: string;
     icon: typeof Package;
-    href?: string;
+    href: string;
     permission?: string;
 }> = [
     {
         title: 'Catalogue & stock',
-        copy: 'Categories, products up to 200 per category, variants, stock adjustments and CSV import with a template.',
+        copy: 'Products, variants, low-stock thresholds, bulk price/stock edits and CSV import.',
         icon: Package,
         href: '/admin/products',
         permission: 'products.view',
     },
     {
-        title: 'Orders & delivery',
-        copy: 'Searchable orders, fulfilment updates, restock-aware cancellations, refunds and delivery details.',
+        title: 'Orders & fulfilment',
+        copy: 'Queue tabs, bulk updates, packing slips, manual payments and per-order communication logs.',
         icon: ReceiptText,
         href: '/admin/orders',
         permission: 'orders.view',
     },
     {
         title: 'Customers',
-        copy: 'Customer accounts, contact details and order history in one view.',
+        copy: 'Customer contact details, lifetime value, order history, notes and quick manual orders.',
         icon: Users,
+        href: '/admin/customers',
         permission: 'customers.view',
     },
     {
         title: 'Content & SEO',
-        copy: 'Dynamic CMS sections, pages, navigation, announcements and page-level SEO settings.',
+        copy: 'Pages, homepage sections, navigation, previews before publishing and broken link checks.',
         icon: PenLine,
+        href: '/admin/content/pages',
+        permission: 'content.manage',
     },
     {
         title: 'Enquiries',
         copy: 'Contact form messages and customer enquiries, with replies from the dashboard.',
         icon: MessageSquareText,
+        href: '/admin/enquiries',
+        permission: 'enquiries.view',
+    },
+    {
+        title: 'SMS offers',
+        copy: 'Order SMS, audience segments, scheduled campaigns, templates, opt-outs and cost estimates.',
+        icon: Send,
+        href: '/admin/sms',
+        permission: 'settings.manage',
+    },
+    {
+        title: 'Operations',
+        copy: 'Failed queue jobs, backup status and the one-click restore checklist/runbook.',
+        icon: Wrench,
+        href: '/admin/operations',
+        permission: 'settings.manage',
+    },
+    {
+        title: 'Activity log',
+        copy: 'Who changed prices, stock, orders, refunds and settings — filterable and auditable.',
+        icon: History,
+        href: '/admin/activity',
+        permission: 'audit.view',
     },
     {
         title: 'Staff & access',
-        copy: 'Create admin and staff accounts, assign roles and control who can access each workspace module.',
+        copy: 'Create admin and staff accounts, assign roles and control module access.',
         icon: UserCog,
         href: '/admin/staff',
         permission: 'staff.manage',
@@ -82,13 +156,6 @@ const modules: Array<{
         href: '/admin/settings',
         permission: 'settings.manage',
     },
-];
-
-const foundationPoints = [
-    'Email and password sign-in with verified accounts',
-    'Passkey sign-in and passkey management',
-    'Password reset and password confirmation',
-    'Admin and staff roles with granular permissions',
 ];
 
 function roleLabel(roles: string[]): string {
@@ -103,19 +170,72 @@ function roleLabel(roles: string[]): string {
     return 'Customer';
 }
 
-export default function AdminIndex({ access }: AdminIndexProps) {
+function statusIcon(status: string) {
+    if (status === 'ok') {
+        return CheckCircle2;
+    }
+
+    if (status === 'warn') {
+        return AlertTriangle;
+    }
+
+    return XCircle;
+}
+
+function statusBadgeVariant(status: string): 'success' | 'warning' | 'danger' {
+    if (status === 'ok') {
+        return 'success';
+    }
+
+    if (status === 'warn') {
+        return 'warning';
+    }
+
+    return 'danger';
+}
+
+function statusLabel(status: string): string {
+    return status === 'ok'
+        ? 'Ready'
+        : status === 'warn'
+          ? 'Needs attention'
+          : 'Blocked';
+}
+
+export default function AdminIndex({
+    access,
+    health,
+    test_email_url,
+    inventory,
+    links,
+}: AdminIndexProps) {
     const { auth } = usePage<SharedPageProps>().props;
     const user = auth?.user ?? null;
     const role = roleLabel(access.roles);
+    const [sending, setSending] = useState(false);
+
+    const sendTestEmail = () => {
+        router.post(
+            test_email_url,
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setSending(true),
+                onFinish: () => setSending(false),
+            },
+        );
+    };
+
+    const can = (permission: string) => access.permissions.includes(permission);
 
     return (
         <AdminLayout
             title="Overview"
-            description="Your back-office foundation is live. The catalogue, orders, CMS and settings modules plug in here next."
+            description="Setup health, stock alerts, order queues and the tools to run the store day to day."
             active="overview"
         >
-            <div className="grid gap-5">
-                <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+            <div className="grid grid-cols-1 gap-5">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_0.85fr]">
                     <Card className="relative overflow-hidden border-navy-950 bg-navy-950 text-white">
                         <div
                             aria-hidden="true"
@@ -139,9 +259,9 @@ export default function AdminIndex({ access }: AdminIndexProps) {
                                         <span className="font-semibold text-white">
                                             {role}
                                         </span>{' '}
-                                        role. Authentication, passkeys and
-                                        permissions are wired up and protecting
-                                        this workspace.
+                                        role. Check setup health, work the
+                                        fulfilment queue and keep stock in
+                                        shape.
                                     </p>
                                 </div>
                                 <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-electric-300 ring-1 ring-white/10">
@@ -152,38 +272,37 @@ export default function AdminIndex({ access }: AdminIndexProps) {
                                 </span>
                             </div>
 
-                            <ul className="grid gap-2 sm:grid-cols-2">
-                                {foundationPoints.map((point) => (
-                                    <li
-                                        key={point}
-                                        className="flex items-start gap-2 text-[13px] leading-relaxed text-white/80"
-                                    >
-                                        <span className="mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-full bg-electric-500/20 text-electric-300 ring-1 ring-electric-400/30">
-                                            <Check
-                                                aria-hidden="true"
-                                                className="size-2.5"
-                                                strokeWidth={3}
-                                            />
-                                        </span>
-                                        {point}
-                                    </li>
-                                ))}
-                            </ul>
-
                             <div className="flex flex-wrap gap-2.5">
-                                <Button asChild size="sm">
-                                    <Link href="/">
-                                        View storefront
-                                        <ArrowUpRight aria-hidden="true" />
-                                    </Link>
-                                </Button>
+                                {can('orders.manage') && (
+                                    <Button asChild size="sm">
+                                        <Link href={links.manual_order}>
+                                            <Plus aria-hidden="true" />
+                                            New manual order
+                                        </Link>
+                                    </Button>
+                                )}
+                                {can('orders.view') && (
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        variant="outline"
+                                        className="border-white/20 bg-transparent text-white hover:border-white/40 hover:bg-white/10 hover:text-white focus-visible:ring-offset-navy-950"
+                                    >
+                                        <Link href={links.orders_queue}>
+                                            Packing queue
+                                        </Link>
+                                    </Button>
+                                )}
                                 <Button
                                     asChild
                                     size="sm"
                                     variant="outline"
                                     className="border-white/20 bg-transparent text-white hover:border-white/40 hover:bg-white/10 hover:text-white focus-visible:ring-offset-navy-950"
                                 >
-                                    <Link href="/account">Your account</Link>
+                                    <Link href="/">
+                                        View storefront
+                                        <ArrowUpRight aria-hidden="true" />
+                                    </Link>
                                 </Button>
                             </div>
                         </div>
@@ -192,7 +311,244 @@ export default function AdminIndex({ access }: AdminIndexProps) {
                     <Card>
                         <CardHeader>
                             <div className="flex items-center justify-between gap-3">
-                                <CardTitle>Your access</CardTitle>
+                                <CardTitle>First-run setup checklist</CardTitle>
+                                <Badge
+                                    variant={
+                                        health.summary.fail > 0
+                                            ? 'danger'
+                                            : health.summary.warn > 0
+                                              ? 'warning'
+                                              : 'success'
+                                    }
+                                >
+                                    {health.summary.ready
+                                        ? 'Ready'
+                                        : 'Action needed'}
+                                </Badge>
+                            </div>
+                            <CardDescription>
+                                Mail, payments, delivery, SMS, storage and queue
+                                health at a glance.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="grid grid-cols-1 gap-2.5">
+                            {health.items.map((item) => {
+                                const Icon = statusIcon(item.status);
+
+                                return (
+                                    <div
+                                        key={item.key}
+                                        className="rounded-xl border border-line bg-surface-subtle/60 p-3"
+                                    >
+                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                            <div className="flex min-w-0 items-start gap-2">
+                                                <Icon
+                                                    aria-hidden="true"
+                                                    className={[
+                                                        'mt-0.5 size-4 shrink-0',
+                                                        item.status === 'ok'
+                                                            ? 'text-emerald-600'
+                                                            : item.status ===
+                                                                'warn'
+                                                              ? 'text-amber-600'
+                                                              : 'text-red-600',
+                                                    ].join(' ')}
+                                                />
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-semibold text-ink">
+                                                        {item.label}
+                                                    </p>
+                                                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                                                        {item.detail}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <Badge
+                                                variant={statusBadgeVariant(
+                                                    item.status,
+                                                )}
+                                            >
+                                                {statusLabel(item.status)}
+                                            </Badge>
+                                        </div>
+                                        <div className="mt-2.5 flex flex-wrap gap-2">
+                                            {item.test === 'mail' &&
+                                                can('settings.manage') && (
+                                                    <Button
+                                                        type="button"
+                                                        size="xs"
+                                                        variant="outline"
+                                                        disabled={sending}
+                                                        onClick={sendTestEmail}
+                                                    >
+                                                        <Send aria-hidden="true" />
+                                                        {sending
+                                                            ? 'Sending…'
+                                                            : 'Send test email'}
+                                                    </Button>
+                                                )}
+                                            {item.test === 'sms' && (
+                                                <Button
+                                                    asChild
+                                                    size="xs"
+                                                    variant="outline"
+                                                >
+                                                    <Link
+                                                        href={item.action.url}
+                                                    >
+                                                        Send test SMS
+                                                    </Link>
+                                                </Button>
+                                            )}
+                                            {item.test !== 'mail' &&
+                                                item.test !== 'sms' && (
+                                                    <Button
+                                                        asChild
+                                                        size="xs"
+                                                        variant="outline"
+                                                    >
+                                                        <Link
+                                                            href={
+                                                                item.action.url
+                                                            }
+                                                        >
+                                                            {item.action.label}
+                                                        </Link>
+                                                    </Button>
+                                                )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </CardContent>
+                    </Card>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-[0.95fr_1.05fr]">
+                    <Card>
+                        <CardHeader>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <CardTitle>
+                                        Low-stock & reorder alerts
+                                    </CardTitle>
+                                    <CardDescription>
+                                        Active variants at or below their
+                                        reorder threshold. Reserved stock is
+                                        held by unpaid or review orders.
+                                    </CardDescription>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                    <Badge
+                                        variant={
+                                            inventory.out_count > 0
+                                                ? 'danger'
+                                                : 'soft'
+                                        }
+                                    >
+                                        {inventory.out_count} out of stock
+                                    </Badge>
+                                    <Badge
+                                        variant={
+                                            inventory.low_count > 0
+                                                ? 'warning'
+                                                : 'success'
+                                        }
+                                    >
+                                        {inventory.low_count} low
+                                    </Badge>
+                                </div>
+                            </div>
+                        </CardHeader>
+                        <CardContent className="grid grid-cols-1 gap-3">
+                            {inventory.variants.length === 0 ? (
+                                <div className="rounded-xl border border-dashed border-line bg-surface-subtle/50 p-4 text-sm text-muted">
+                                    All active variants are above their reorder
+                                    thresholds.
+                                </div>
+                            ) : (
+                                <ul className="grid grid-cols-1 gap-2">
+                                    {inventory.variants.map((variant) => (
+                                        <li
+                                            key={variant.id}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-2.5"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-semibold text-ink">
+                                                    {variant.product_name}
+                                                    {variant.variant_name
+                                                        ? ` — ${variant.variant_name}`
+                                                        : ''}
+                                                </p>
+                                                <p className="mt-0.5 font-mono text-[11px] text-muted">
+                                                    {variant.sku} · threshold{' '}
+                                                    {variant.threshold}
+                                                    {variant.reserved > 0
+                                                        ? ` · ${variant.reserved} reserved`
+                                                        : ''}
+                                                </p>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <Badge
+                                                    variant={
+                                                        variant.is_out
+                                                            ? 'danger'
+                                                            : 'warning'
+                                                    }
+                                                >
+                                                    {variant.is_out
+                                                        ? 'Out'
+                                                        : `${variant.stock} left`}
+                                                </Badge>
+                                                {variant.edit_url && (
+                                                    <Button
+                                                        asChild
+                                                        size="xs"
+                                                        variant="outline"
+                                                    >
+                                                        <Link
+                                                            href={
+                                                                variant.edit_url
+                                                            }
+                                                        >
+                                                            Edit
+                                                        </Link>
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {can('products.manage') && (
+                                <div className="flex flex-wrap gap-2">
+                                    <Button asChild size="sm" variant="outline">
+                                        <Link href={inventory.bulk_url}>
+                                            <ClipboardList aria-hidden="true" />
+                                            Bulk edit price & stock
+                                        </Link>
+                                    </Button>
+                                    <Button asChild size="sm" variant="ghost">
+                                        <Link href="/admin/products?stock=low">
+                                            View low-stock products
+                                        </Link>
+                                    </Button>
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <div className="flex items-center justify-between gap-3">
+                                <div>
+                                    <CardTitle>Your access</CardTitle>
+                                    <CardDescription>
+                                        Roles and permissions come from the
+                                        database and are enforced on every admin
+                                        route.
+                                    </CardDescription>
+                                </div>
                                 <Badge variant="brand">
                                     <Fingerprint
                                         aria-hidden="true"
@@ -201,12 +557,8 @@ export default function AdminIndex({ access }: AdminIndexProps) {
                                     {role}
                                 </Badge>
                             </div>
-                            <CardDescription>
-                                Roles and permissions come from the database and
-                                are enforced on every admin route.
-                            </CardDescription>
                         </CardHeader>
-                        <CardContent className="grid gap-4">
+                        <CardContent className="grid grid-cols-1 gap-4">
                             <div>
                                 <p className="font-mono text-[10px] font-semibold tracking-[0.16em] text-muted uppercase">
                                     Roles
@@ -238,53 +590,82 @@ export default function AdminIndex({ access }: AdminIndexProps) {
                                     ))}
                                 </div>
                             </div>
+                            <div className="flex flex-wrap gap-2">
+                                {can('settings.manage') && (
+                                    <Button asChild size="xs" variant="outline">
+                                        <Link href={links.operations}>
+                                            <Wrench aria-hidden="true" />
+                                            Operations
+                                        </Link>
+                                    </Button>
+                                )}
+                                {can('audit.view') && (
+                                    <Button asChild size="xs" variant="outline">
+                                        <Link href={links.activity}>
+                                            <History aria-hidden="true" />
+                                            Activity log
+                                        </Link>
+                                    </Button>
+                                )}
+                                {can('content.manage') && (
+                                    <Button asChild size="xs" variant="outline">
+                                        <Link href={links.link_checker}>
+                                            <RefreshCw aria-hidden="true" />
+                                            Link checker
+                                        </Link>
+                                    </Button>
+                                )}
+                                {can('customers.view') && (
+                                    <Button asChild size="xs" variant="outline">
+                                        <Link href={links.customers}>
+                                            <Users aria-hidden="true" />
+                                            Customers
+                                        </Link>
+                                    </Button>
+                                )}
+                            </div>
                         </CardContent>
                     </Card>
                 </div>
 
                 <section>
-                    <div className="mb-3 flex items-end justify-between gap-3">
+                    <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                         <div>
                             <h2 className="font-display text-xl font-bold tracking-[-0.025em] text-ink">
                                 Workspace modules
                             </h2>
                             <p className="mt-1 text-sm text-muted">
-                                Live modules and the areas still to come, built
-                                in phases.
+                                Everything you need to run the store day to day.
                             </p>
                         </div>
                         <Badge variant="soft" className="hidden sm:inline-flex">
-                            Phase 5 accounts & orders live
+                            <Activity aria-hidden="true" className="size-3" />
+                            All modules live
                         </Badge>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                         {modules
                             .filter(
                                 (module) =>
                                     !module.permission ||
-                                    access.permissions.includes(
-                                        module.permission,
-                                    ),
+                                    can(module.permission),
                             )
-                            .map((module) => {
-                            const content = (
-                                <Card
-                                    className={
-                                        module.href
-                                            ? 'h-full transition group-hover:border-electric-300 group-hover:shadow-[0_16px_40px_-24px_rgba(11,102,255,0.45)]'
-                                            : 'h-full'
-                                    }
+                            .map((module) => (
+                                <Link
+                                    key={module.title}
+                                    href={module.href}
+                                    className="group block h-full rounded-2xl focus-visible:ring-2 focus-visible:ring-electric-500 focus-visible:ring-offset-2 focus-visible:outline-none"
                                 >
-                                    <CardHeader>
-                                        <div className="flex items-center justify-between gap-3">
-                                            <span className="flex size-10 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
-                                                <module.icon
-                                                    aria-hidden="true"
-                                                    className="size-5"
-                                                />
-                                            </span>
-                                            {module.href ? (
+                                    <Card className="h-full transition group-hover:border-electric-300 group-hover:shadow-[0_16px_40px_-24px_rgba(11,102,255,0.45)]">
+                                        <CardHeader>
+                                            <div className="flex items-center justify-between gap-3">
+                                                <span className="flex size-10 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
+                                                    <module.icon
+                                                        aria-hidden="true"
+                                                        className="size-5"
+                                                    />
+                                                </span>
                                                 <Badge variant="success">
                                                     Live
                                                     <ArrowUpRight
@@ -292,36 +673,17 @@ export default function AdminIndex({ access }: AdminIndexProps) {
                                                         className="size-3"
                                                     />
                                                 </Badge>
-                                            ) : (
-                                                <Badge variant="soft">
-                                                    Soon
-                                                </Badge>
-                                            )}
-                                        </div>
-                                        <CardTitle className="mt-2">
-                                            {module.title}
-                                        </CardTitle>
-                                        <CardDescription>
-                                            {module.copy}
-                                        </CardDescription>
-                                    </CardHeader>
-                                </Card>
-                            );
-
-                            return module.href ? (
-                                <Link
-                                    key={module.title}
-                                    href={module.href}
-                                    className="group block h-full rounded-2xl focus-visible:ring-2 focus-visible:ring-electric-500 focus-visible:ring-offset-2 focus-visible:outline-none"
-                                >
-                                    {content}
+                                            </div>
+                                            <CardTitle className="mt-2">
+                                                {module.title}
+                                            </CardTitle>
+                                            <CardDescription>
+                                                {module.copy}
+                                            </CardDescription>
+                                        </CardHeader>
+                                    </Card>
                                 </Link>
-                            ) : (
-                                <div key={module.title} className="h-full">
-                                    {content}
-                                </div>
-                            );
-                        })}
+                            ))}
                     </div>
                 </section>
             </div>

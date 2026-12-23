@@ -106,6 +106,11 @@ export function SeoHead({
                 content={description}
             />
             <meta key="twitter:image" name="twitter:image" content={imageUrl} />
+            <meta
+                key="twitter:image:alt"
+                name="twitter:image:alt"
+                content={imageAlt}
+            />
 
             {jsonLdItems.map((item, index) => (
                 <script

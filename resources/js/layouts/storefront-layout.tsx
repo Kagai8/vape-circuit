@@ -1,6 +1,6 @@
 import { CartDrawer } from '@/components/storefront/cart-drawer';
 import { Footer } from '@/components/storefront/footer';
-import { defaultNavItems, Header } from '@/components/storefront/header';
+import { Header } from '@/components/storefront/header';
 import type { NavItem } from '@/types';
 import type { ReactNode } from 'react';
 
@@ -13,7 +13,7 @@ interface StorefrontLayoutProps {
 
 export default function StorefrontLayout({
     children,
-    navItems = defaultNavItems,
+    navItems,
     showFooter = true,
     overlayHeader = false,
 }: StorefrontLayoutProps) {

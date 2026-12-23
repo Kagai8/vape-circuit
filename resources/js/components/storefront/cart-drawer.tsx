@@ -1,5 +1,8 @@
 import { useCartUI } from '@/components/storefront/cart-context';
-import { CartLineRow } from '@/components/storefront/cart-line';
+import {
+    CartLineRow,
+    cartLineAnalytics,
+} from '@/components/storefront/cart-line';
 import {
     Sheet,
     SheetContent,
@@ -7,6 +10,7 @@ import {
     SheetHeader,
     SheetTitle,
 } from '@/components/ui/sheet';
+import { trackRemoveFromCart } from '@/lib/analytics';
 import type { SharedPageProps } from '@/types';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowRight, ShoppingBag } from 'lucide-react';
@@ -24,9 +28,13 @@ export function CartDrawer() {
             return;
         }
 
+        const removed = cart.items.map((line) => cartLineAnalytics(line));
+
         setClearing(true);
         router.delete('/cart', {
             preserveScroll: true,
+            onSuccess: () =>
+                removed.forEach((item) => trackRemoveFromCart(item)),
             onError: (errors) =>
                 toast.error(
                     errors.cart ??
@@ -91,8 +99,8 @@ export function CartDrawer() {
                                 <strong>{cart.subtotal_label}</strong>
                             </div>
                             <p className="vc-cart-drawer-note">
-                                Delivery is calculated at checkout from your
-                                address. Prices and stock are confirmed there.
+                                Delivery or free store pickup is chosen at
+                                checkout. Prices and stock are confirmed there.
                             </p>
                             {cart.has_issues ? (
                                 <button
@@ -116,6 +124,9 @@ export function CartDrawer() {
                                 </Link>
                             )}
                             <div className="vc-cart-drawer-links">
+                                <Link href="/shop" onClick={close}>
+                                    Continue shopping
+                                </Link>
                                 <Link href="/cart" onClick={close}>
                                     View full cart
                                 </Link>

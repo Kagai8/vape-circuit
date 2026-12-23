@@ -23,10 +23,23 @@ class UberDirectDeliveryQuoteProvider implements DeliveryQuoteProvider
 
         $token = $this->token($config);
         $url = $config['api_base'].'/v1/customers/'.rawurlencode((string) $config['customer_id']).'/delivery_quotes';
+        $pickupParts = $this->pickupParts();
+        $dropoffParts = $request->toArray();
+
         $payload = [
-            'pickup_address' => $this->addressJson($this->pickupParts(), $config),
-            'dropoff_address' => $this->addressJson($request->toArray(), $config),
+            'pickup_address' => $this->addressJson($pickupParts, $config),
+            'dropoff_address' => $this->addressJson($dropoffParts, $config),
         ];
+
+        if (is_numeric($pickupParts['latitude'] ?? null) && is_numeric($pickupParts['longitude'] ?? null)) {
+            $payload['pickup_latitude'] = (float) $pickupParts['latitude'];
+            $payload['pickup_longitude'] = (float) $pickupParts['longitude'];
+        }
+
+        if (is_numeric($dropoffParts['latitude'] ?? null) && is_numeric($dropoffParts['longitude'] ?? null)) {
+            $payload['dropoff_latitude'] = (float) $dropoffParts['latitude'];
+            $payload['dropoff_longitude'] = (float) $dropoffParts['longitude'];
+        }
 
         $response = $this->sendQuoteRequest($config, $url, $payload, $token);
 
@@ -78,7 +91,7 @@ class UberDirectDeliveryQuoteProvider implements DeliveryQuoteProvider
      */
     private function config(): array
     {
-        return (array) config('delivery.uber_direct', []);
+        return $this->settings->uberDirectConfig();
     }
 
     /**
@@ -201,6 +214,8 @@ class UberDirectDeliveryQuoteProvider implements DeliveryQuoteProvider
             'area' => null,
             'city' => $pickup['city'],
             'postal_code' => null,
+            'latitude' => $this->settings->pickupLatitude(),
+            'longitude' => $this->settings->pickupLongitude(),
         ];
     }
 

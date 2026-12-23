@@ -4,19 +4,17 @@ import { Spinner } from '@/components/ui/spinner';
 import AuthLayout from '@/layouts/auth-layout';
 import { resolveStatus } from '@/lib/status';
 import { router, useForm } from '@inertiajs/react';
-import { ExternalLink, LogOut, Mail } from 'lucide-react';
+import { LogOut, Mail } from 'lucide-react';
 import type { FormEvent } from 'react';
 
 interface VerifyEmailProps {
     status?: string | null;
     email?: string | null;
-    devMailboxUrl?: string | null;
 }
 
 export default function VerifyEmail({
     status = null,
     email = null,
-    devMailboxUrl = null,
 }: VerifyEmailProps) {
     const { post, processing } = useForm({});
     const statusMessage = resolveStatus(status);
@@ -87,26 +85,6 @@ export default function VerifyEmail({
                         requesting another link.
                     </p>
                 </form>
-
-                {devMailboxUrl && (
-                    <div className="flex flex-col gap-2 rounded-xl border border-dashed border-line-strong bg-surface-subtle px-4 py-3.5 text-[13px] text-muted sm:flex-row sm:items-center sm:justify-between">
-                        <span>
-                            Local development: emails are captured by Mailpit.
-                        </span>
-                        <a
-                            href={devMailboxUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-electric-600 underline-offset-4 hover:underline"
-                        >
-                            Open Mailpit
-                            <ExternalLink
-                                aria-hidden="true"
-                                className="size-3.5"
-                            />
-                        </a>
-                    </div>
-                )}
 
                 <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm text-muted">
                     <button

@@ -9,6 +9,14 @@ export function Footer() {
         ['admin', 'staff'].includes(role),
     );
     const contact = storefront.contact;
+    const footerNav = storefront.navigation?.footer ?? [];
+    const socialLinks = storefront.social ?? [];
+    const fallbackFooterNav = [
+        { label: 'Shop', href: '/shop' },
+        { label: 'About', href: '/#about' },
+        { label: 'Contact Us', href: '/contact' },
+    ];
+    const exploreLinks = footerNav.length > 0 ? footerNav : fallbackFooterNav;
     const year = new Date().getFullYear();
     const shelfNotesHref = `mailto:${contact.email}?subject=${encodeURIComponent(
         'Shelf notes',
@@ -39,14 +47,44 @@ export function Footer() {
                     <div className="vc-foot-links">
                         <div>
                             <span className="vc-mono">Explore</span>
-                            <Link href="/shop">Shop</Link>
-                            <a href="/#about">About</a>
-                            <a href="/#contact">Contact Us</a>
+                            {exploreLinks.map((link, index) =>
+                                link.href.includes('#') ? (
+                                    <a
+                                        key={`${link.href}-${index}`}
+                                        href={link.href}
+                                    >
+                                        {link.label}
+                                    </a>
+                                ) : (
+                                    <Link
+                                        key={`${link.href}-${index}`}
+                                        href={link.href}
+                                    >
+                                        {link.label}
+                                    </Link>
+                                ),
+                            )}
+                            {socialLinks.length > 0 && (
+                                <div className="vc-foot-social">
+                                    {socialLinks.map((link) => (
+                                        <a
+                                            key={link.network}
+                                            href={link.href}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                        >
+                                            {link.label}
+                                        </a>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                         <div>
                             <span className="vc-mono">Visit</span>
-                            <a href="/#contact">{contact.location}</a>
-                            <a href="/#contact">{visitLine}</a>
+                            <Link href="/contact">{contact.location}</Link>
+                            <Link href="/contact">{visitLine}</Link>
+                            <Link href="/track">Track an order</Link>
+                            <Link href="/sitemap">Sitemap</Link>
                         </div>
                         <div>
                             <span className="vc-mono">Manage</span>

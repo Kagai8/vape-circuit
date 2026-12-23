@@ -23,6 +23,9 @@ class RolesAndPermissionsSeeder extends Seeder
         'orders.view',
         'orders.manage',
         'customers.view',
+        'customers.manage',
+        'reports.view',
+        'audit.view',
         'content.manage',
         'enquiries.view',
         'enquiries.manage',
@@ -43,6 +46,8 @@ class RolesAndPermissionsSeeder extends Seeder
         'orders.view',
         'orders.manage',
         'customers.view',
+        'customers.manage',
+        'reports.view',
         'enquiries.view',
         'enquiries.manage',
     ];

@@ -84,7 +84,7 @@ class OrderController extends Controller
         $paymentsEnabled = $this->gateways->available();
         $payUrl = null;
 
-        if ($order->status === Order::STATUS_PENDING_PAYMENT && $paymentsEnabled && ! $order->reservationHasLapsed()) {
+        if ($order->status === Order::STATUS_PENDING_PAYMENT && $order->isOnlinePayment() && $paymentsEnabled && ! $order->reservationHasLapsed()) {
             $payUrl = route('orders.pay', ['order' => $order->order_number]);
         }
 
@@ -96,6 +96,11 @@ class OrderController extends Controller
                 'order_number' => $order->order_number,
                 'status' => $order->status,
                 'status_label' => $order->statusLabel(),
+                'delivery_method' => $order->deliveryMethod(),
+                'is_pickup' => $order->isPickup(),
+                'payment_method' => $order->payment_method,
+                'payment_method_label' => $order->paymentMethodLabel(),
+                'is_cod' => $order->isCod(),
                 'placed_at_label' => $this->dateLabel($order->placed_at),
                 'paid_at_label' => $this->dateLabel($order->paid_at),
                 'dispatched_at_label' => $this->dateLabel($order->dispatched_at),
@@ -141,7 +146,10 @@ class OrderController extends Controller
                     'status_label' => $latestPayment?->statusLabel(),
                     'reference' => $latestPayment?->reference,
                     'method' => $latestPayment?->methodLabel(),
-                    'provider_label' => $this->gateways->providerLabel($latestPayment?->provider),
+                    'method_label' => $order->paymentMethodLabel(),
+                    'provider_label' => $order->isCod()
+                        ? 'Pay on delivery'
+                        : $this->gateways->providerLabel($latestPayment?->provider),
                     'amount_label' => Kes::format($latestPayment?->amount ?? $order->total),
                     'refunded_amount_label' => $latestPayment !== null && (float) $latestPayment->refunded_amount > 0
                         ? Kes::format($latestPayment->refunded_amount)
@@ -212,18 +220,32 @@ class OrderController extends Controller
     private function statusMessage(Order $order, ?Payment $payment): string
     {
         return match ($order->status) {
-            Order::STATUS_PENDING_PAYMENT => 'Pay securely online to confirm your order before your reservation expires.',
+            Order::STATUS_PENDING_PAYMENT => $order->isPickup()
+                ? 'Pay securely online to confirm your order before your reservation expires. You will collect it at the store.'
+                : 'Pay securely online to confirm your order before your reservation expires.',
             Order::STATUS_PAYMENT_REVIEW => 'We received a payment for this order but it needs a quick manual check before we can confirm it. Our team will review it and email you.',
             Order::STATUS_PAID => $payment !== null && $payment->paid_at !== null
                 ? 'Payment of '.Kes::format($payment->amount).' confirmed on '.$payment->paid_at->timezone(config('app.timezone'))->format('j M Y, g:ia').'. We are preparing your order.'
                 : 'Your payment is confirmed. We are preparing your order.',
-            Order::STATUS_PROCESSING => 'We are preparing your order for dispatch.',
-            Order::STATUS_DISPATCHED => $order->courier_name
-                ? 'Your order is on its way with '.$order->courier_name.'.'
-                : 'Your order is on its way.',
-            Order::STATUS_DELIVERED => $order->delivered_to
-                ? 'Delivered and signed for by '.$order->delivered_to.'.'
-                : 'Your order has been delivered.',
+            Order::STATUS_PROCESSING => $order->isCod()
+                ? ($order->isPickup()
+                    ? 'Your order is confirmed. Pay '.Kes::format($order->total).' in cash when you collect it at the store.'
+                    : 'Your order is confirmed. Pay '.Kes::format($order->total).' in cash when your order is delivered.')
+                : ($order->isPickup()
+                    ? 'We are preparing your order for pickup at the store.'
+                    : 'We are preparing your order for dispatch.'),
+            Order::STATUS_DISPATCHED => $order->isPickup()
+                ? 'Your order is ready for pickup at the store.'
+                : ($order->courier_name
+                    ? 'Your order is on its way with '.$order->courier_name.'.'
+                    : 'Your order is on its way.'),
+            Order::STATUS_DELIVERED => $order->isPickup()
+                ? ($order->delivered_to
+                    ? 'Collected by '.$order->delivered_to.'.'
+                    : 'Your order has been collected.')
+                : ($order->delivered_to
+                    ? 'Delivered and signed for by '.$order->delivered_to.'.'
+                    : 'Your order has been delivered.'),
             Order::STATUS_EXPIRED => 'The reservation window ended before payment was completed, so the held stock was released.',
             Order::STATUS_CANCELLED => 'This order was cancelled.',
             Order::STATUS_REFUNDED => $payment !== null && (float) $payment->refunded_amount > 0

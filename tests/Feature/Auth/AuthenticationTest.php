@@ -3,7 +3,7 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
+use App\Notifications\VerifyEmailNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -53,7 +53,7 @@ class AuthenticationTest extends TestCase
         $this->assertNull($user->email_verified_at);
         $this->assertTrue(password_verify('Circuit2026', $user->password));
 
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, VerifyEmailNotification::class);
     }
 
     public function test_registration_validates_input(): void
@@ -167,7 +167,7 @@ class AuthenticationTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('auth/verify-email')
                 ->where('email', $user->email)
-                ->where('devMailboxUrl', null));
+                ->missing('devMailboxUrl'));
     }
 
     public function test_unverified_user_can_request_another_verification_email(): void
@@ -182,7 +182,7 @@ class AuthenticationTest extends TestCase
             ->assertRedirect('/email/verify')
             ->assertSessionHas('status', 'verification-link-sent');
 
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, VerifyEmailNotification::class);
     }
 
     public function test_user_can_verify_their_email_with_a_signed_link(): void

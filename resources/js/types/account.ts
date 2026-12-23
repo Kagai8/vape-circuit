@@ -44,6 +44,8 @@ export interface AccountOrderDetail {
     order_number: string;
     status: string;
     status_label: string;
+    delivery_method: 'delivery' | 'pickup';
+    is_pickup: boolean;
     placed_at_label: string | null;
     paid_at_label: string | null;
     dispatched_at_label: string | null;

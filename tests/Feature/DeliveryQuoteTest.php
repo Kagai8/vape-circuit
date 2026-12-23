@@ -488,6 +488,9 @@ class DeliveryQuoteTest extends TestCase
             'flat_rate_fee' => 300,
             'flat_rate_eta_min' => 30,
             'flat_rate_eta_max' => 60,
+            'own_driver_fee' => 300,
+            'own_driver_eta_min' => 20,
+            'own_driver_eta_max' => 45,
         ], $settings->delivery());
         $this->assertSame([
             'name' => 'Vape Circuit Store',
@@ -510,6 +513,53 @@ class DeliveryQuoteTest extends TestCase
                 ->where('settings.pickup_phone', '+254711223344')
                 ->where('settings.contact_email', 'orders@vapecircuit.co.ke')
                 ->where('settings.contact_whatsapp', '+254799887766'));
+    }
+
+    public function test_own_driver_provider_uses_admin_saved_fee_and_eta(): void
+    {
+        $settings = app(StoreSettings::class);
+        $settings->setMany([
+            'delivery.provider' => 'own_driver',
+            'delivery.own_driver.fee' => 250,
+            'delivery.own_driver.eta_min' => 15,
+            'delivery.own_driver.eta_max' => 35,
+        ]);
+
+        $service = app(DeliveryQuoteService::class);
+        $this->assertSame('own_driver', $service->providerIdentifier());
+        $this->assertSame('Own delivery riders', $service->providerLabel());
+
+        $quote = $service->quote($this->address());
+
+        $this->assertSame('own_driver', $quote->provider);
+        $this->assertSame('Own delivery riders', $quote->providerLabel);
+        $this->assertStringStartsWith('own_', $quote->quoteId);
+        $this->assertSame(250.0, $quote->fee);
+        $this->assertSame('KES 250', $quote->feeLabel());
+        $this->assertSame('KES', $quote->currency);
+        $this->assertSame(15, $quote->etaMinMinutes);
+        $this->assertSame(35, $quote->etaMaxMinutes);
+        $this->assertSame('15–35 min', $quote->etaLabel());
+        $this->assertTrue($quote->expiresAt->isFuture());
+        Http::assertNothingSent();
+    }
+
+    public function test_pickup_quote_is_free_and_ready_for_collection(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+
+        $quote = app(DeliveryQuoteService::class)->pickupQuote();
+
+        $this->assertSame('pickup', $quote->provider);
+        $this->assertSame('Pickup from store', $quote->providerLabel);
+        $this->assertStringStartsWith('pickup_', $quote->quoteId);
+        $this->assertSame(0.0, $quote->fee);
+        $this->assertSame('KES 0', $quote->feeLabel());
+        $this->assertSame('KES', $quote->currency);
+        $this->assertSame(0, $quote->etaMinMinutes);
+        $this->assertSame(0, $quote->etaMaxMinutes);
+        $this->assertSame('Ready for collection', $quote->etaLabel());
+        $this->assertTrue($quote->expiresAt->equalTo(now()->addMinutes(30)));
     }
 
     public function test_admin_settings_validate_input(): void

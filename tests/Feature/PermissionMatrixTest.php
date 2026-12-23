@@ -2,9 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Enquiry;
+use App\Models\HomepageSection;
+use App\Models\HomepageSectionItem;
 use App\Models\Order;
+use App\Models\Page;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\SmsCampaign;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -26,6 +31,16 @@ class PermissionMatrixTest extends TestCase
 
     private ProductVariant $variant;
 
+    private Page $page;
+
+    private Enquiry $enquiry;
+
+    private HomepageSection $heroSection;
+
+    private HomepageSectionItem $trustItem;
+
+    private SmsCampaign $smsCampaign;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -44,6 +59,42 @@ class PermissionMatrixTest extends TestCase
         $this->customer = User::factory()->create(['name' => 'Customer', 'email' => 'customer@example.com']);
 
         $this->order = Order::factory()->create(['order_number' => 'VC-MATRIX-01']);
+
+        $this->page = Page::query()->create([
+            'title' => 'Matrix Page',
+            'slug' => 'matrix-page',
+            'summary' => 'Permission fixture page.',
+            'body' => 'Permission fixture body.',
+            'is_published' => true,
+            'show_in_header' => false,
+            'show_in_footer' => false,
+        ]);
+
+        $this->enquiry = Enquiry::query()->create([
+            'name' => 'Matrix Customer',
+            'email' => 'matrix@example.com',
+            'subject' => 'Matrix enquiry',
+            'message' => 'Enquiry body for permission matrix checks.',
+            'status' => Enquiry::STATUS_NEW,
+        ]);
+
+        $this->smsCampaign = SmsCampaign::query()->create([
+            'user_id' => $this->admin->id,
+            'title' => 'Matrix SMS campaign',
+            'message' => 'Matrix SMS body.',
+            'audience' => SmsCampaign::AUDIENCE_MANUAL,
+            'status' => SmsCampaign::STATUS_COMPLETED,
+            'total_recipients' => 0,
+            'sent_count' => 0,
+            'failed_count' => 0,
+        ]);
+
+        $this->heroSection = HomepageSection::query()->where('type', 'hero')->firstOrFail();
+        $trustSection = HomepageSection::query()->where('type', 'trust_strip')->firstOrFail();
+        $this->trustItem = HomepageSectionItem::query()
+            ->where('homepage_section_id', $trustSection->id)
+            ->orderBy('sort_order')
+            ->firstOrFail();
 
         $product = Product::factory()->withoutDefaultVariant()->create();
         $this->variant = $product->variants()->create([
@@ -76,7 +127,7 @@ class PermissionMatrixTest extends TestCase
         ));
 
         $this->assertEqualsCanonicalizing(
-            ['content.manage', 'products.import', 'settings.manage', 'staff.manage'],
+            ['audit.view', 'content.manage', 'products.import', 'settings.manage', 'staff.manage'],
             $restricted,
         );
 
@@ -99,6 +150,9 @@ class PermissionMatrixTest extends TestCase
     {
         $orderUrl = "/admin/orders/{$this->order->order_number}";
         $staffEditUrl = "/admin/staff/{$this->staffTarget->id}/edit";
+        $pageEditUrl = "/admin/content/pages/{$this->page->id}/edit";
+        $enquiryUrl = "/admin/enquiries/{$this->enquiry->id}";
+        $smsCampaignUrl = "/admin/sms/campaigns/{$this->smsCampaign->id}";
 
         $endpoints = [
             ['/admin', 200, 200],
@@ -112,6 +166,16 @@ class PermissionMatrixTest extends TestCase
             ['/admin/attributes/create', 200, 200],
             ['/admin/imports', 200, 403],
             ['/admin/imports/template', 200, 403],
+            ['/admin/content/pages', 200, 403],
+            ['/admin/content/pages/create', 200, 403],
+            [$pageEditUrl, 200, 403],
+            ['/admin/content/homepage', 200, 403],
+            ['/admin/content/navigation', 200, 403],
+            ['/admin/content/seo', 200, 403],
+            ['/admin/enquiries', 200, 200],
+            [$enquiryUrl, 200, 200],
+            ['/admin/sms', 200, 403],
+            [$smsCampaignUrl, 200, 403],
             ['/admin/settings', 200, 403],
             ['/admin/staff', 200, 403],
             ['/admin/staff/create', 200, 403],
@@ -131,6 +195,11 @@ class PermissionMatrixTest extends TestCase
     {
         $orderUrl = "/admin/orders/{$this->order->order_number}";
         $staffTargetUrl = "/admin/staff/{$this->staffTarget->id}";
+        $pageUrl = "/admin/content/pages/{$this->page->id}";
+        $sectionUrl = "/admin/content/homepage/sections/{$this->heroSection->id}";
+        $itemUrl = "/admin/content/homepage/items/{$this->trustItem->id}";
+        $enquiryUrl = "/admin/enquiries/{$this->enquiry->id}";
+        $smsCampaignUrl = "/admin/sms/campaigns/{$this->smsCampaign->id}";
 
         // [method, url, allowed for admin, allowed for staff]
         $endpoints = [
@@ -141,7 +210,22 @@ class PermissionMatrixTest extends TestCase
             ['POST', "{$orderUrl}/notes", true, true],
             ['PATCH', "{$orderUrl}/status", true, true],
             ['POST', "{$orderUrl}/refund", true, true],
+            ['POST', '/admin/content/pages', true, false],
+            ['PUT', $pageUrl, true, false],
+            ['POST', '/admin/content/homepage/sections', true, false],
+            ['PUT', $sectionUrl, true, false],
+            ['POST', "{$sectionUrl}/move", true, false],
+            ['POST', "{$sectionUrl}/items", true, false],
+            ['POST', "{$itemUrl}/move", true, false],
+            ['PUT', $itemUrl, true, false],
+            ['PUT', '/admin/content/navigation', true, false],
+            ['PUT', '/admin/content/seo', true, false],
+            ['POST', "{$enquiryUrl}/reply", true, true],
+            ['PATCH', "{$enquiryUrl}/status", true, true],
             ['POST', '/admin/imports/preview', true, false],
+            ['POST', '/admin/sms/test', true, false],
+            ['POST', '/admin/sms/campaigns', true, false],
+            ['POST', "{$smsCampaignUrl}/retry", true, false],
             ['PUT', '/admin/settings', true, false],
             ['POST', '/admin/staff', true, false],
             ['PUT', $staffTargetUrl, true, false],
@@ -155,12 +239,14 @@ class PermissionMatrixTest extends TestCase
         }
 
         $this->post($cancelUrl)->assertRedirect('/login');
+        $this->delete($pageUrl)->assertRedirect('/login');
 
         foreach ($endpoints as [$method, $url]) {
             $this->actingAs($this->customer)->call($method, $url, [])->assertForbidden();
         }
 
         $this->actingAs($this->customer)->post($cancelUrl)->assertForbidden();
+        $this->actingAs($this->customer)->delete($pageUrl)->assertForbidden();
 
         // Allowed actors reach validation (or the action) and are never refused with 403.
         foreach ($endpoints as [$method, $url, $adminAllowed, $staffAllowed]) {
@@ -178,6 +264,12 @@ class PermissionMatrixTest extends TestCase
                 $this->assertLessThan(500, $staffResponse->status(), "Staff hit a server error on {$method} {$url}.");
             }
         }
+
+        // Deleting a content page is restricted to admins.
+        $this->actingAs($this->staff)->delete($pageUrl)->assertForbidden();
+        $this->assertDatabaseHas('pages', ['id' => $this->page->id]);
+        $this->actingAs($this->admin)->delete($pageUrl)->assertRedirect('/admin/content/pages');
+        $this->assertDatabaseMissing('pages', ['id' => $this->page->id]);
 
         // Cancelling an order is allowed for both admin and staff.
         $this->actingAs($this->staff)->post($cancelUrl, ['note' => 'Staff cancel'])->assertRedirect();

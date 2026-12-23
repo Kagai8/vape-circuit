@@ -49,6 +49,7 @@ class ProductSaveRequest extends FormRequest
             'variants.*.price' => ['required', 'numeric', 'min:0', 'max:99999999'],
             'variants.*.compare_at_price' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'variants.*.stock' => ['required', 'integer', 'min:0', 'max:1000000'],
+            'variants.*.low_stock_threshold' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'variants.*.is_active' => ['sometimes', 'boolean'],
         ];
     }

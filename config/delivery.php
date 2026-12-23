@@ -20,6 +20,7 @@ return [
 
     'providers' => [
         'flat_rate' => 'Local flat-rate estimate',
+        'own_driver' => 'Own delivery riders',
         'uber_direct' => 'Uber Direct live quote',
     ],
 
@@ -33,6 +34,23 @@ return [
         'fee' => (int) env('DELIVERY_FLAT_RATE_FEE', 300),
         'eta_min_minutes' => (int) env('DELIVERY_FLAT_RATE_ETA_MIN', 30),
         'eta_max_minutes' => (int) env('DELIVERY_FLAT_RATE_ETA_MAX', 60),
+        'quote_ttl_minutes' => 15,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Store-owner delivery riders
+    |--------------------------------------------------------------------------
+    |
+    | Flat fee and ETA used when the store fulfils deliveries with its own
+    | drivers. Editable at runtime from admin settings.
+    |
+    */
+
+    'own_driver' => [
+        'fee' => (int) env('DELIVERY_OWN_DRIVER_FEE', 300),
+        'eta_min_minutes' => (int) env('DELIVERY_OWN_DRIVER_ETA_MIN', 20),
+        'eta_max_minutes' => (int) env('DELIVERY_OWN_DRIVER_ETA_MAX', 45),
         'quote_ttl_minutes' => 15,
     ],
 
@@ -82,6 +100,21 @@ return [
         'phone' => env('PICKUP_PHONE', '+254700000000'),
         'address' => env('PICKUP_ADDRESS', 'Westlands Road, Westlands'),
         'city' => env('PICKUP_CITY', 'Nairobi'),
+        'latitude' => env('PICKUP_LATITUDE', -1.2670),
+        'longitude' => env('PICKUP_LONGITUDE', 36.8065),
+    ],
+
+    'geocoding' => [
+        'search_url' => env('GEOCODING_SEARCH_URL', 'https://nominatim.openstreetmap.org/search'),
+        'reverse_url' => env('GEOCODING_REVERSE_URL', 'https://nominatim.openstreetmap.org/reverse'),
+        'country_codes' => env('GEOCODING_COUNTRY_CODES', 'ke'),
+        'timeout' => (int) env('GEOCODING_TIMEOUT', 8),
+        'user_agent' => env('GEOCODING_USER_AGENT', 'VapeCircuit/1.0 (delivery address lookup)'),
+    ],
+
+    'maps' => [
+        'tile_url' => env('MAPS_TILE_URL', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'),
+        'attribution' => env('MAPS_ATTRIBUTION', '&copy; OpenStreetMap contributors'),
     ],
 
 ];

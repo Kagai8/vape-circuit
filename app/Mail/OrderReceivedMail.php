@@ -21,9 +21,11 @@ class OrderReceivedMail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
-        return new Envelope(
-            subject: "Order {$this->order->order_number} received — pending payment",
-        );
+        $subject = $this->order->isCod()
+            ? "Order {$this->order->order_number} confirmed — pay on delivery"
+            : "Order {$this->order->order_number} received — pending payment";
+
+        return new Envelope(subject: $subject);
     }
 
     public function content(): Content
@@ -34,6 +36,7 @@ class OrderReceivedMail extends Mailable implements ShouldQueue
                 'order' => $this->order->loadMissing('items'),
                 'confirmationUrl' => $this->confirmationUrl,
                 'linkDays' => max(1, (int) config('storefront.checkout.guest_link_days', 30)),
+                'codInstructions' => app(\App\Services\Settings\StoreSettings::class)->codInstructions(),
             ],
         );
     }

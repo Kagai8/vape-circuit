@@ -94,10 +94,7 @@ export default function AddressForm({ address, defaults }: AddressFormProps) {
                     <CardHeader>
                         <div className="flex items-start gap-3">
                             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
-                                <MapPin
-                                    aria-hidden="true"
-                                    className="size-5"
-                                />
+                                <MapPin aria-hidden="true" className="size-5" />
                             </span>
                             <div>
                                 <CardTitle>Address details</CardTitle>
@@ -109,7 +106,11 @@ export default function AddressForm({ address, defaults }: AddressFormProps) {
                         </div>
                     </CardHeader>
                     <CardContent>
-                        <form onSubmit={submit} className="grid gap-5" noValidate>
+                        <form
+                            onSubmit={submit}
+                            className="grid gap-5"
+                            noValidate
+                        >
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <Field
                                     label="Label"
@@ -240,8 +241,9 @@ export default function AddressForm({ address, defaults }: AddressFormProps) {
                                         autoComplete="address-line1"
                                         maxLength={160}
                                         aria-invalid={
-                                            Boolean(form.errors.address_line1) ||
-                                            undefined
+                                            Boolean(
+                                                form.errors.address_line1,
+                                            ) || undefined
                                         }
                                         required
                                     />
@@ -265,8 +267,9 @@ export default function AddressForm({ address, defaults }: AddressFormProps) {
                                         autoComplete="address-line2"
                                         maxLength={160}
                                         aria-invalid={
-                                            Boolean(form.errors.address_line2) ||
-                                            undefined
+                                            Boolean(
+                                                form.errors.address_line2,
+                                            ) || undefined
                                         }
                                     />
                                 </Field>
@@ -383,7 +386,9 @@ export default function AddressForm({ address, defaults }: AddressFormProps) {
 
                             <div className="flex flex-wrap items-center justify-end gap-2.5">
                                 <Button asChild type="button" variant="outline">
-                                    <Link href="/account/addresses">Cancel</Link>
+                                    <Link href="/account/addresses">
+                                        Cancel
+                                    </Link>
                                 </Button>
                                 <Button
                                     type="submit"

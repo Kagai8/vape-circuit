@@ -6,12 +6,14 @@ use App\Mail\NewOrderAdminAlert;
 use App\Mail\OrderReceivedMail;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\User;
 use App\Services\Settings\StoreSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class OrderEmailTest extends TestCase
@@ -89,6 +91,34 @@ class OrderEmailTest extends TestCase
         });
 
         Mail::assertNotQueued(OrderReceivedMail::class, fn (OrderReceivedMail $mail): bool => $mail->hasTo('orders@vapecircuit.co.ke'));
+    }
+
+    public function test_admin_new_order_alert_fans_out_to_administrators_without_duplicates(): void
+    {
+        app(StoreSettings::class)->set('contact.email', 'hello@vapecircuit.co.ke');
+        Role::findOrCreate('admin', 'web');
+        Role::findOrCreate('staff', 'web');
+
+        $contactAdmin = User::factory()->create(['email' => 'Hello@VapeCircuit.co.ke']);
+        $contactAdmin->assignRole('admin');
+
+        $secondAdmin = User::factory()->create(['email' => 'ops@vapecircuit.co.ke']);
+        $secondAdmin->assignRole('admin');
+
+        $staff = User::factory()->create(['email' => 'packer@vapecircuit.co.ke']);
+        $staff->assignRole('staff');
+
+        $this->placeOrder();
+
+        $recipients = Mail::queued(NewOrderAdminAlert::class)
+            ->flatMap(fn (NewOrderAdminAlert $mail): array => array_column($mail->to, 'address'))
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame(['hello@vapecircuit.co.ke', 'ops@vapecircuit.co.ke'], $recipients);
+        $this->assertNotContains($staff->email, $recipients);
+        Mail::assertQueuedCount(3);
     }
 
     public function test_order_emails_use_configured_sender_and_reply_to(): void

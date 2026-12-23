@@ -60,12 +60,37 @@ export interface StorefrontContact {
     whatsapp: string | null;
 }
 
+export interface StorefrontNavLink {
+    label: string;
+    href: string;
+}
+
+export interface StorefrontNavigation {
+    header: StorefrontNavLink[];
+    footer: StorefrontNavLink[];
+    pages: StorefrontNavLink[];
+}
+
+export interface StorefrontSocialLink {
+    network: string;
+    label: string;
+    href: string;
+}
+
+export interface StorefrontAnalytics {
+    ga4_id: string | null;
+    enabled: boolean;
+}
+
 export interface StorefrontShared {
     announcement: {
         text: string;
         href: string | null;
     } | null;
     contact: StorefrontContact;
+    navigation: StorefrontNavigation;
+    social: StorefrontSocialLink[];
+    analytics: StorefrontAnalytics;
 }
 
 export interface SharedPageProps {

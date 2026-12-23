@@ -42,4 +42,36 @@ return [
         'guest_link_days' => (int) env('CHECKOUT_GUEST_LINK_DAYS', 30),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Storefront navigation and SEO defaults
+    |--------------------------------------------------------------------------
+    */
+
+    'navigation' => [
+        'header' => [
+            ['label' => 'Shop', 'href' => '/shop', 'visible' => true],
+            ['label' => 'About', 'href' => '/#about', 'visible' => true],
+            ['label' => 'Contact Us', 'href' => '/contact', 'visible' => true],
+        ],
+        'footer' => [
+            ['label' => 'Shop', 'href' => '/shop', 'visible' => true],
+            ['label' => 'About', 'href' => '/#about', 'visible' => true],
+            ['label' => 'Contact Us', 'href' => '/contact', 'visible' => true],
+        ],
+    ],
+
+    'social' => [
+        'instagram' => null,
+        'facebook' => null,
+        'tiktok' => null,
+        'x' => null,
+        'youtube' => null,
+    ],
+
+    'seo' => [
+        'title' => 'Find your next everyday vape',
+        'description' => 'Less noise, more flavour. A short, considered shelf of devices and e-liquids in Nairobi — with guest checkout, no account needed.',
+    ],
+
 ];

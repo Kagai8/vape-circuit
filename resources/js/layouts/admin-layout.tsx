@@ -1,3 +1,4 @@
+import { ConfirmDialogHost } from '@/components/admin/confirm-dialog';
 import { BrandLockup } from '@/components/brand/brand-logo';
 import { SeoHead } from '@/components/seo-head';
 import { Alert } from '@/components/ui/alert';
@@ -14,17 +15,22 @@ import type { AuthUser, SharedPageProps } from '@/types';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowUpRight,
+    BarChart3,
+    History,
     LayoutDashboard,
     LockKeyhole,
     LogOut,
+    Megaphone,
     Menu,
     MessageSquareText,
     Package,
+    Boxes,
     PenLine,
     ReceiptText,
     Settings,
     ShieldCheck,
     Users,
+    Wrench,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
@@ -32,9 +38,14 @@ export type AdminSection =
     | 'overview'
     | 'catalogue'
     | 'orders'
+    | 'stock'
+    | 'reports'
     | 'customers'
     | 'content'
     | 'enquiries'
+    | 'sms'
+    | 'operations'
+    | 'activity'
     | 'staff'
     | 'settings';
 
@@ -65,13 +76,54 @@ const adminNav: Array<{
         href: '/admin/orders',
         permission: 'orders.view',
     },
-    { key: 'customers', label: 'Customers', icon: Users, soon: true },
-    { key: 'content', label: 'Content', icon: PenLine, soon: true },
+    {
+        key: 'customers',
+        label: 'Customers',
+        icon: Users,
+        href: '/admin/customers',
+        permission: 'customers.view',
+    },
+    {
+        key: 'reports',
+        label: 'Reports',
+        icon: BarChart3,
+        href: '/admin/reports',
+        permission: 'reports.view',
+    },
+    {
+        key: 'content',
+        label: 'Content & SEO',
+        icon: PenLine,
+        href: '/admin/content/pages',
+        permission: 'content.manage',
+    },
     {
         key: 'enquiries',
         label: 'Enquiries',
         icon: MessageSquareText,
-        soon: true,
+        href: '/admin/enquiries',
+        permission: 'enquiries.view',
+    },
+    {
+        key: 'sms',
+        label: 'SMS offers',
+        icon: Megaphone,
+        href: '/admin/sms',
+        permission: 'settings.manage',
+    },
+    {
+        key: 'operations',
+        label: 'Operations',
+        icon: Wrench,
+        href: '/admin/operations',
+        permission: 'settings.manage',
+    },
+    {
+        key: 'activity',
+        label: 'Activity log',
+        icon: History,
+        href: '/admin/activity',
+        permission: 'audit.view',
     },
     {
         key: 'settings',
@@ -104,6 +156,12 @@ const catalogueNav: Array<{
             pathname.startsWith('/admin/variants'),
     },
     {
+        label: 'Stock',
+        href: '/admin/stock',
+        permission: 'stock.adjust',
+        match: (pathname) => pathname.startsWith('/admin/stock'),
+    },
+    {
         label: 'Categories',
         href: '/admin/categories',
         permission: 'categories.view',
@@ -120,6 +178,38 @@ const catalogueNav: Array<{
         href: '/admin/imports',
         permission: 'products.import',
         match: (pathname) => pathname.startsWith('/admin/imports'),
+    },
+];
+
+const contentNav: Array<{
+    label: string;
+    href: string;
+    match: (pathname: string) => boolean;
+}> = [
+    {
+        label: 'Pages',
+        href: '/admin/content/pages',
+        match: (pathname) => pathname.startsWith('/admin/content/pages'),
+    },
+    {
+        label: 'Homepage',
+        href: '/admin/content/homepage',
+        match: (pathname) => pathname.startsWith('/admin/content/homepage'),
+    },
+    {
+        label: 'Navigation',
+        href: '/admin/content/navigation',
+        match: (pathname) => pathname.startsWith('/admin/content/navigation'),
+    },
+    {
+        label: 'SEO & analytics',
+        href: '/admin/content/seo',
+        match: (pathname) => pathname.startsWith('/admin/content/seo'),
+    },
+    {
+        label: 'Link checker',
+        href: '/admin/content/links',
+        match: (pathname) => pathname.startsWith('/admin/content/links'),
     },
 ];
 
@@ -246,6 +336,41 @@ function SidebarBody({
                                         />
                                         {item.label}
                                     </Link>
+                                    {item.key === 'content' &&
+                                        active === 'content' && (
+                                            <ul className="mt-1 mb-2 ml-[1.15rem] grid gap-0.5 border-l border-white/12 pl-3">
+                                                {contentNav.map((entry) => {
+                                                    const entryActive =
+                                                        entry.match(pathname);
+
+                                                    return (
+                                                        <li key={entry.href}>
+                                                            <Link
+                                                                href={
+                                                                    entry.href
+                                                                }
+                                                                onClick={
+                                                                    onNavigate
+                                                                }
+                                                                aria-current={
+                                                                    entryActive
+                                                                        ? 'page'
+                                                                        : undefined
+                                                                }
+                                                                className={[
+                                                                    'block rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors',
+                                                                    entryActive
+                                                                        ? 'bg-white/10 text-white'
+                                                                        : 'text-white/55 hover:bg-white/5 hover:text-white',
+                                                                ].join(' ')}
+                                                            >
+                                                                {entry.label}
+                                                            </Link>
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ul>
+                                        )}
                                     {item.key === 'catalogue' &&
                                         active === 'catalogue' && (
                                             <ul className="mt-1 mb-2 ml-[1.15rem] grid gap-0.5 border-l border-white/12 pl-3">
@@ -491,6 +616,7 @@ export default function AdminLayout({
                         />
                     </SheetContent>
                 </Sheet>
+                <ConfirmDialogHost />
             </div>
         </>
     );

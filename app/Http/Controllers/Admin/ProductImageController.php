@@ -18,13 +18,84 @@ class ProductImageController extends Controller
 
     public function store(Request $request, Product $product): RedirectResponse
     {
+        $maxFiles = 10;
+        $maxKb = (int) config('catalogue.max_upload_kb', 5120);
+
+        if ($request->hasFile('images')) {
+            $validated = $request->validate([
+                'images' => ['required', 'array', 'min:1', 'max:'.$maxFiles],
+                'images.*' => [
+                    'required',
+                    'file',
+                    'image',
+                    'mimes:jpg,jpeg,png,webp',
+                    'max:'.$maxKb,
+                ],
+                'alt_text' => ['nullable', 'string', 'max:255'],
+                'is_primary' => ['sometimes', 'boolean'],
+                'primary_index' => ['nullable', 'integer', 'min:0', 'max:'.($maxFiles - 1)],
+            ]);
+
+            $files = $request->file('images');
+            $altText = trim((string) ($validated['alt_text'] ?? ''));
+            $primaryIndex = $request->filled('primary_index')
+                ? (int) $validated['primary_index']
+                : ($request->boolean('is_primary') ? 0 : null);
+            $storedFiles = [];
+
+            try {
+                foreach ($files as $file) {
+                    $storedFiles[] = $this->images->storeUploadedFile(
+                        $file,
+                        "catalogue/products/{$product->id}",
+                    );
+                }
+            } catch (\InvalidArgumentException $exception) {
+                foreach ($storedFiles as $stored) {
+                    $this->images->delete($stored['path'], $stored['original_path']);
+                }
+
+                throw ValidationException::withMessages(['images' => $exception->getMessage()]);
+            }
+
+            $existingCount = $product->images()->count();
+            $max = $product->images()->max('position');
+            $position = $max === null ? 0 : (int) $max + 1;
+
+            DB::transaction(function () use ($product, $storedFiles, $altText, $existingCount, $primaryIndex, $position): void {
+                if ($primaryIndex !== null) {
+                    $product->images()->update(['is_primary' => false]);
+                }
+
+                foreach ($storedFiles as $index => $stored) {
+                    $makePrimary = $primaryIndex !== null
+                        ? $index === $primaryIndex
+                        : ($existingCount === 0 && $index === 0);
+
+                    $product->images()->create([
+                        'path' => $stored['path'],
+                        'original_path' => $stored['original_path'],
+                        'alt_text' => $altText !== '' ? $altText : $product->name,
+                        'width' => $stored['width'],
+                        'height' => $stored['height'],
+                        'position' => $position + $index,
+                        'is_primary' => $makePrimary,
+                    ]);
+                }
+            });
+
+            $count = count($storedFiles);
+
+            return back()->with('success', $count === 1 ? 'Image uploaded.' : "{$count} images uploaded.");
+        }
+
         $validated = $request->validate([
             'image' => [
                 'required',
                 'file',
                 'image',
                 'mimes:jpg,jpeg,png,webp',
-                'max:'.(int) config('catalogue.max_upload_kb', 5120),
+                'max:'.$maxKb,
             ],
             'alt_text' => ['required', 'string', 'max:255'],
             'is_primary' => ['sometimes', 'boolean'],

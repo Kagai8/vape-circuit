@@ -2,24 +2,21 @@
 
 namespace App\Services\Orders;
 
-use App\Mail\Orders\OrderStatusUpdateMail;
 use App\Models\Order;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\URL;
+use App\Services\Sms\OrderSmsNotifier;
 
 class OrderNotifier
 {
+    public function __construct(
+        private readonly OrderSmsNotifier $orderSms,
+        private readonly OrderCommunicationService $communications,
+    ) {}
+
     public function statusChanged(Order $order, string $status, ?string $note = null): void
     {
         $order = $order->fresh('items') ?? $order;
 
-        $orderUrl = URL::temporarySignedRoute(
-            'orders.show',
-            now()->addDays(max(1, (int) config('storefront.checkout.guest_link_days', 30))),
-            ['order' => $order->order_number],
-            absolute: true,
-        );
-
-        Mail::to($order->customer_email)->queue(new OrderStatusUpdateMail($order, $status, $orderUrl, $note));
+        $this->communications->statusUpdate($order, $status, $note);
+        $this->orderSms->statusChanged($order, $status);
     }
 }

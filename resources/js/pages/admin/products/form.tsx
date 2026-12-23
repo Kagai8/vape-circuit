@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/admin/confirm-dialog';
 import { ProductImage } from '@/components/storefront/product-image';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -76,6 +77,7 @@ interface ProductVariantPayload {
     price: number;
     compare_at_price: number | null;
     stock: number;
+    low_stock_threshold: number;
     is_active: boolean;
     options: Record<string, string>;
 }
@@ -119,6 +121,7 @@ interface VariantRow {
     price: string;
     compare_at_price: string;
     stock: string;
+    low_stock_threshold: string;
     is_active: boolean;
     options: Record<number, string>;
 }
@@ -184,6 +187,7 @@ const variantsFromProduct = (
                 price: '',
                 compare_at_price: '',
                 stock: '0',
+                low_stock_threshold: '5',
                 is_active: true,
                 options: {},
             },
@@ -206,6 +210,7 @@ const variantsFromProduct = (
             price: formatPrice(variant.price),
             compare_at_price: formatPrice(variant.compare_at_price),
             stock: String(variant.stock),
+            low_stock_threshold: String(variant.low_stock_threshold ?? 5),
             is_active: variant.is_active,
             options,
         };
@@ -341,6 +346,7 @@ const reconcileVariants = (
             price: fallbackPrice,
             compare_at_price: '',
             stock: '0',
+            low_stock_threshold: '5',
             is_active: true,
             options,
         });
@@ -549,6 +555,10 @@ export default function ProductForm({
                         ? null
                         : variant.compare_at_price,
                 stock: variant.stock === '' ? 0 : variant.stock,
+                low_stock_threshold:
+                    variant.low_stock_threshold.trim() === ''
+                        ? null
+                        : variant.low_stock_threshold,
                 is_active: variant.is_active,
                 options: variant.options,
             })),
@@ -580,8 +590,8 @@ export default function ProductForm({
             }
             active="catalogue"
         >
-            <div className="grid gap-6">
-                <form onSubmit={submit} className="grid gap-5">
+            <div className="grid grid-cols-1 gap-6">
+                <form onSubmit={submit} className="grid grid-cols-1 gap-5">
                     {errorSummary.length > 0 && (
                         <Alert
                             variant="danger"
@@ -595,8 +605,8 @@ export default function ProductForm({
                         </Alert>
                     )}
 
-                    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_330px] xl:items-start">
-                        <div className="grid gap-5">
+                    <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_330px] xl:items-start">
+                        <div className="grid grid-cols-1 gap-5">
                             <Card>
                                 <CardHeader>
                                     <CardTitle>Product details</CardTitle>
@@ -605,8 +615,8 @@ export default function ProductForm({
                                         storefront.
                                     </CardDescription>
                                 </CardHeader>
-                                <CardContent className="grid gap-4">
-                                    <div className="grid gap-4 sm:grid-cols-2">
+                                <CardContent className="grid grid-cols-1 gap-4">
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                         <Field
                                             label="Name"
                                             htmlFor="product-name"
@@ -699,7 +709,7 @@ export default function ProductForm({
                             <Card>
                                 <CardHeader>
                                     <div className="flex flex-wrap items-start justify-between gap-3">
-                                        <div className="grid gap-1.5">
+                                        <div className="grid grid-cols-1 gap-1.5">
                                             <CardTitle>Attributes</CardTitle>
                                             <CardDescription>
                                                 Filterable specs used by the
@@ -726,7 +736,7 @@ export default function ProductForm({
                                             to products.
                                         </p>
                                     ) : (
-                                        <div className="grid gap-4 sm:grid-cols-2">
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                             {attributes.map((attribute) => {
                                                 const value =
                                                     form.data.attributes[
@@ -837,25 +847,49 @@ export default function ProductForm({
                                 <CardHeader>
                                     <CardTitle>Variants and options</CardTitle>
                                     <CardDescription>
-                                        Add up to three option groups (for
-                                        example Strength, Colour). Generate
-                                        variants to create one row per
-                                        combination, then set its SKU, price,
-                                        compare-at price and stock.
+                                        Options describe the choices a shopper
+                                        picks on the product page (for example
+                                        Strength and Flavour). Each combination
+                                        of choices becomes a variant with its
+                                        own SKU, price and stock.
                                     </CardDescription>
                                 </CardHeader>
-                                <CardContent className="grid gap-5">
+                                <CardContent className="grid grid-cols-1 gap-5">
+                                    <Alert
+                                        variant="info"
+                                        title="How variants work — example"
+                                    >
+                                        <p className="text-[13px] leading-relaxed">
+                                            Add a group called{' '}
+                                            <strong>Strength</strong> with
+                                            values <code>10mg, 20mg</code>,
+                                            then a second group called{' '}
+                                            <strong>Flavour</strong> with{' '}
+                                            <code>Mint, Mango</code>. Selecting{' '}
+                                            <strong>Generate variants</strong>{' '}
+                                            creates four variants:
+                                            10mg / Mint, 10mg / Mango, 20mg /
+                                            Mint and 20mg / Mango. Give each
+                                            one its own SKU, price and stock.
+                                            A product with no option groups
+                                            just uses the single default
+                                            variant below.
+                                        </p>
+                                    </Alert>
                                     {groups.length === 0 ? (
                                         <p className="rounded-2xl border border-dashed border-line-strong bg-surface-subtle/60 px-4 py-4 text-sm text-muted">
                                             No option groups yet. The product
-                                            uses a single default variant.
+                                            uses a single default variant —
+                                            set its SKU, price and stock in
+                                            the row below. To sell sizes or
+                                            strengths, add an option group.
                                         </p>
                                     ) : (
-                                        <div className="grid gap-4">
+                                        <div className="grid grid-cols-1 gap-4">
                                             {groups.map((group, groupIndex) => (
                                                 <div
                                                     key={group.key}
-                                                    className="grid gap-3 rounded-2xl border border-line bg-surface-subtle/40 p-4"
+                                                    className="grid grid-cols-1 gap-3 rounded-2xl border border-line bg-surface-subtle/40 p-4"
                                                 >
                                                     <div className="flex items-center justify-between gap-3">
                                                         <span className="font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted uppercase">
@@ -876,7 +910,7 @@ export default function ProductForm({
                                                             Remove
                                                         </Button>
                                                     </div>
-                                                    <div className="grid gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
+                                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
                                                         <Field
                                                             label="Group name"
                                                             htmlFor={`group-name-${group.key}`}
@@ -994,11 +1028,11 @@ export default function ProductForm({
                                         </Alert>
                                     )}
 
-                                    <div className="grid gap-3">
+                                    <div className="grid grid-cols-1 gap-3">
                                         {variants.map((variant, index) => (
                                             <div
                                                 key={variant.clientKey}
-                                                className="grid gap-3 rounded-2xl border border-line bg-surface p-4"
+                                                className="grid grid-cols-1 gap-3 rounded-2xl border border-line bg-surface p-4"
                                             >
                                                 <div className="flex items-start justify-between gap-2">
                                                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1059,7 +1093,7 @@ export default function ProductForm({
                                                     )}
                                                 </div>
 
-                                                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                                                     <Field
                                                         label="SKU"
                                                         htmlFor={`variant-sku-${variant.clientKey}`}
@@ -1073,6 +1107,7 @@ export default function ProductForm({
                                                             id={`variant-sku-${variant.clientKey}`}
                                                             value={variant.sku}
                                                             maxLength={80}
+                                                            placeholder="e.g. VC-NEB-10MG-MNT"
                                                             onChange={(event) =>
                                                                 updateVariant(
                                                                     variant.clientKey,
@@ -1086,18 +1121,20 @@ export default function ProductForm({
                                                         />
                                                     </Field>
                                                     <Field
-                                                        label="Label"
+                                                        label="Display name"
                                                         htmlFor={`variant-name-${variant.clientKey}`}
                                                         optional
                                                         error={variantError(
                                                             index,
                                                             'name',
                                                         )}
+                                                        hint="Optional label shown to shoppers. Leave blank to use the option values."
                                                     >
                                                         <Input
                                                             id={`variant-name-${variant.clientKey}`}
                                                             value={variant.name}
                                                             maxLength={120}
+                                                            placeholder="e.g. 10mg · Mint"
                                                             onChange={(event) =>
                                                                 updateVariant(
                                                                     variant.clientKey,
@@ -1201,6 +1238,38 @@ export default function ProductForm({
                                                             }
                                                         />
                                                     </Field>
+                                                    <Field
+                                                        label="Low stock alert at"
+                                                        htmlFor={`variant-threshold-${variant.clientKey}`}
+                                                        optional
+                                                        error={variantError(
+                                                            index,
+                                                            'low_stock_threshold',
+                                                        )}
+                                                    >
+                                                        <Input
+                                                            id={`variant-threshold-${variant.clientKey}`}
+                                                            type="number"
+                                                            inputMode="numeric"
+                                                            min="0"
+                                                            step="1"
+                                                            placeholder="5"
+                                                            value={
+                                                                variant.low_stock_threshold
+                                                            }
+                                                            onChange={(event) =>
+                                                                updateVariant(
+                                                                    variant.clientKey,
+                                                                    {
+                                                                        low_stock_threshold:
+                                                                            event
+                                                                                .target
+                                                                                .value,
+                                                                    },
+                                                                )
+                                                            }
+                                                        />
+                                                    </Field>
                                                 </div>
 
                                                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1280,7 +1349,7 @@ export default function ProductForm({
                             </Card>
                         </div>
 
-                        <div className="grid gap-5">
+                        <div className="grid grid-cols-1 gap-5">
                             <Card>
                                 <CardHeader>
                                     <CardTitle>Publishing</CardTitle>
@@ -1289,7 +1358,7 @@ export default function ProductForm({
                                         shoppers can see it.
                                     </CardDescription>
                                 </CardHeader>
-                                <CardContent className="grid gap-4">
+                                <CardContent className="grid grid-cols-1 gap-4">
                                     <Field
                                         label="Category"
                                         htmlFor="product-category"
@@ -1409,7 +1478,7 @@ export default function ProductForm({
                                         engines and link previews.
                                     </CardDescription>
                                 </CardHeader>
-                                <CardContent className="grid gap-4">
+                                <CardContent className="grid grid-cols-1 gap-4">
                                     <Field
                                         label="Meta title"
                                         htmlFor="product-meta-title"
@@ -1453,7 +1522,7 @@ export default function ProductForm({
                             </Card>
 
                             <Card>
-                                <CardContent className="grid gap-3 pt-5 sm:pt-6">
+                                <CardContent className="grid grid-cols-1 gap-3 pt-5 sm:pt-6">
                                     <Button
                                         type="submit"
                                         size="lg"
@@ -1511,13 +1580,13 @@ export default function ProductForm({
 
 function ImageManager({ product }: { product: ProductPayload }) {
     const upload = useForm<{
-        image: File | null;
+        images: File[];
         alt_text: string;
-        is_primary: boolean;
+        primary_index: number | null;
     }>({
-        image: null,
+        images: [],
         alt_text: '',
-        is_primary: false,
+        primary_index: null,
     });
 
     const submitUpload = (event: FormEvent) => {
@@ -1530,38 +1599,50 @@ function ImageManager({ product }: { product: ProductPayload }) {
         });
     };
 
+    const uploadError = (
+        upload.errors as Record<string, string | undefined>
+    )['images'] ?? upload.errors.images;
+
     return (
         <Card>
             <CardHeader>
                 <CardTitle>Images</CardTitle>
                 <CardDescription>
-                    Upload JPG, PNG or WebP images up to 5 MB. WebP and JPEG
-                    derivatives are generated automatically. Alt text is
-                    required for every image.
+                    Upload up to 10 JPG, PNG or WebP images at once (5 MB
+                    each). WebP and JPEG derivatives are generated
+                    automatically. Pick which uploaded image should be the
+                    primary one; the first image on a new product becomes
+                    primary by default.
                 </CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-6">
+            <CardContent className="grid grid-cols-1 gap-6">
                 <form
                     onSubmit={submitUpload}
-                    className="grid gap-4 rounded-2xl border border-line bg-surface-subtle/50 p-4 sm:p-5"
+                    className="grid grid-cols-1 gap-4 rounded-2xl border border-line bg-surface-subtle/50 p-4 sm:p-5"
                 >
                     <FileUpload
-                        label="Drop an image here, or browse"
-                        hint="JPG, PNG or WebP · up to 5 MB"
+                        label="Drop images here, or browse"
+                        hint="JPG, PNG or WebP · up to 10 images · 5 MB each"
                         accept="image/jpeg,image/png,image/webp"
-                        files={upload.data.image ? [upload.data.image] : []}
-                        onChange={(files) =>
-                            upload.setData('image', files[0] ?? null)
-                        }
-                        error={upload.errors.image}
+                        multiple
+                        files={upload.data.images}
+                        onChange={(files) => {
+                            upload.setData('images', files);
+                            if (
+                                upload.data.primary_index !== null &&
+                                upload.data.primary_index >= files.length
+                            ) {
+                                upload.setData('primary_index', null);
+                            }
+                        }}
+                        error={uploadError}
                     />
-                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                         <Field
-                            label="Alt text"
+                            label="Alt text (optional)"
                             htmlFor="image-alt-text"
-                            required
                             error={upload.errors.alt_text}
-                            hint="Describe the image for search engines and screen readers."
+                            hint="Describe the image for search engines and screen readers. Applied to every image in this upload; you can edit each one below."
                         >
                             <Input
                                 id="image-alt-text"
@@ -1579,21 +1660,70 @@ function ImageManager({ product }: { product: ProductPayload }) {
                         <Button
                             type="submit"
                             variant="secondary"
-                            disabled={upload.processing}
+                            disabled={
+                                upload.processing ||
+                                upload.data.images.length === 0
+                            }
                         >
                             <ImagePlus aria-hidden="true" />
-                            {upload.processing ? 'Uploading…' : 'Upload image'}
+                            {upload.processing
+                                ? 'Uploading…'
+                                : upload.data.images.length > 1
+                                  ? `Upload ${upload.data.images.length} images`
+                                  : 'Upload image'}
                         </Button>
                     </div>
-                    <label className="flex items-center gap-2.5 text-sm text-ink-soft">
-                        <Checkbox
-                            checked={upload.data.is_primary}
-                            onCheckedChange={(checked) =>
-                                upload.setData('is_primary', checked === true)
-                            }
-                        />
-                        Make this the primary image
-                    </label>
+                    {upload.data.images.length > 0 && (
+                        <fieldset className="grid grid-cols-1 gap-2">
+                            <legend className="text-sm font-medium text-ink-soft">
+                                Primary image for this upload
+                            </legend>
+                            <div className="flex flex-wrap gap-2">
+                                {upload.data.images.map((file, index) => (
+                                    <label
+                                        key={`${file.name}-${index}`}
+                                        className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-soft has-[:checked]:border-electric-500 has-[:checked]:bg-electric-50 has-[:checked]:text-electric-700"
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="primary_index"
+                                            className="accent-electric-500"
+                                            checked={
+                                                upload.data.primary_index ===
+                                                index
+                                            }
+                                            onChange={() =>
+                                                upload.setData(
+                                                    'primary_index',
+                                                    index,
+                                                )
+                                            }
+                                        />
+                                        <span className="max-w-[180px] truncate">
+                                            {file.name}
+                                        </span>
+                                    </label>
+                                ))}
+                                <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-muted has-[:checked]:border-electric-500 has-[:checked]:bg-electric-50 has-[:checked]:text-electric-700">
+                                    <input
+                                        type="radio"
+                                        name="primary_index"
+                                        className="accent-electric-500"
+                                        checked={
+                                            upload.data.primary_index === null
+                                        }
+                                        onChange={() =>
+                                            upload.setData(
+                                                'primary_index',
+                                                null,
+                                            )
+                                        }
+                                    />
+                                    Keep current primary
+                                </label>
+                            </div>
+                        </fieldset>
+                    )}
                 </form>
 
                 {product.images.length === 0 ? (
@@ -1602,7 +1732,7 @@ function ImageManager({ product }: { product: ProductPayload }) {
                         primary automatically.
                     </p>
                 ) : (
-                    <ul className="grid gap-3">
+                    <ul className="grid grid-cols-1 gap-3">
                         {product.images.map((image, index) => (
                             <ImageRow
                                 key={image.id}
@@ -1658,12 +1788,15 @@ function ImageRow({
         );
     };
 
-    const remove = () => {
-        if (
-            window.confirm(
-                `Remove this image from the product? This cannot be undone.`,
-            )
-        ) {
+    const remove = async () => {
+        const confirmed = await confirmAction({
+            title: 'Remove this image?',
+            description:
+                'The image will be removed from the product. This cannot be undone.',
+            confirmLabel: 'Remove image',
+        });
+
+        if (confirmed) {
             router.delete(`/admin/products/${productId}/images/${image.id}`, {
                 preserveScroll: true,
             });
@@ -1671,7 +1804,7 @@ function ImageRow({
     };
 
     return (
-        <li className="grid gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-[150px_minmax(0,1fr)]">
+        <li className="grid grid-cols-1 gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-[150px_minmax(0,1fr)]">
             <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-line bg-surface-subtle">
                 <ProductImage
                     image={image}
@@ -1828,7 +1961,7 @@ function StockManager({
                     editor above for opening stock on new variants.
                 </CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-6">
+            <CardContent className="grid grid-cols-1 gap-6">
                 {product.variants.length === 0 ? (
                     <p className="text-sm text-muted">
                         Save the product first to manage its stock.
@@ -1836,7 +1969,7 @@ function StockManager({
                 ) : (
                     <form
                         onSubmit={submit}
-                        className="grid gap-3 rounded-2xl border border-line bg-surface-subtle/50 p-4 sm:grid-cols-[minmax(0,1.3fr)_140px_minmax(0,1.3fr)_auto] sm:items-end sm:p-5"
+                        className="grid grid-cols-1 gap-3 rounded-2xl border border-line bg-surface-subtle/50 p-4 sm:grid-cols-[minmax(0,1.3fr)_140px_minmax(0,1.3fr)_auto] sm:items-end sm:p-5"
                     >
                         <Field label="Variant" htmlFor="stock-variant" required>
                             <select

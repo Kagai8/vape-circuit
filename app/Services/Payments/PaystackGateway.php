@@ -20,14 +20,20 @@ class PaystackGateway implements PaymentGateway
 
     public function initialize(PaymentRequest $request): PaymentSession
     {
-        $response = $this->client()->post('/transaction/initialize', [
+        $payload = [
             'email' => $request->email,
             'amount' => Payment::toMinorUnits($request->amount),
             'currency' => $request->currency,
             'reference' => $request->reference,
             'callback_url' => $request->callbackUrl,
             'metadata' => $request->metadata,
-        ]);
+        ];
+
+        if ($request->channels !== null && $request->channels !== []) {
+            $payload['channels'] = $request->channels;
+        }
+
+        $response = $this->client()->post('/transaction/initialize', $payload);
 
         if ($response->failed() || $response->json('status') !== true) {
             throw new PaymentGatewayException(

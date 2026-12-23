@@ -16,10 +16,15 @@ final readonly class DeliveryQuote
         public int $etaMinMinutes,
         public int $etaMaxMinutes,
         public CarbonImmutable $expiresAt,
+        public ?string $etaLabelOverride = null,
     ) {}
 
     public function etaLabel(): string
     {
+        if ($this->etaLabelOverride !== null && trim($this->etaLabelOverride) !== '') {
+            return trim($this->etaLabelOverride);
+        }
+
         if ($this->etaMinMinutes === $this->etaMaxMinutes) {
             return $this->etaMinMinutes.' min';
         }

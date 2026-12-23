@@ -1,3 +1,4 @@
+import { ProductImage } from '@/components/storefront/product-image';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,7 +9,6 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
-import { ProductImage } from '@/components/storefront/product-image';
 import AccountLayout from '@/layouts/account-layout';
 import type { AccountOrderDetail } from '@/types/account';
 import { Link, router } from '@inertiajs/react';
@@ -178,6 +178,11 @@ export default function OrderShow({ order }: OrderShowProps) {
                                     <p className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
                                         {order.status_label}
                                     </p>
+                                    {order.is_pickup && (
+                                        <Badge variant="outline">
+                                            Store pickup
+                                        </Badge>
+                                    )}
                                     {order.payment.status && (
                                         <Badge
                                             variant={
@@ -313,7 +318,9 @@ export default function OrderShow({ order }: OrderShowProps) {
                                     </div>
                                     <div className="flex items-center justify-between gap-4">
                                         <dt className="text-muted">
-                                            Delivery
+                                            {order.is_pickup
+                                                ? 'Pickup'
+                                                : 'Delivery'}
                                             {order.delivery.provider_label && (
                                                 <span className="ml-1.5 text-[12px]">
                                                     (
@@ -372,7 +379,10 @@ export default function OrderShow({ order }: OrderShowProps) {
                                 ) : (
                                     <ol className="relative grid gap-4 border-l border-line pl-5">
                                         {order.history.map((entry) => (
-                                            <li key={entry.id} className="relative">
+                                            <li
+                                                key={entry.id}
+                                                className="relative"
+                                            >
                                                 <span
                                                     aria-hidden="true"
                                                     className={[
@@ -397,9 +407,7 @@ export default function OrderShow({ order }: OrderShowProps) {
                                                                     aria-hidden="true"
                                                                     className="inline size-3.5 text-muted"
                                                                 />{' '}
-                                                                {
-                                                                    entry.to_label
-                                                                }
+                                                                {entry.to_label}
                                                             </>
                                                         ) : (
                                                             entry.to_label
@@ -430,74 +438,63 @@ export default function OrderShow({ order }: OrderShowProps) {
                             order.fulfilment.delivered_to ||
                             order.dispatched_at_label ||
                             order.delivered_at_label) && (
-                                <Card>
-                                    <CardHeader>
-                                        <div className="flex items-center gap-2.5">
-                                            <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
-                                                <Truck
-                                                    aria-hidden="true"
-                                                    className="size-4.5"
-                                                />
-                                            </span>
-                                            <div>
-                                                <CardTitle className="text-base">
-                                                    Delivery updates
-                                                </CardTitle>
-                                                <CardDescription>
-                                                    Courier and delivery
-                                                    confirmation details.
-                                                </CardDescription>
-                                            </div>
+                            <Card>
+                                <CardHeader>
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
+                                            <Truck
+                                                aria-hidden="true"
+                                                className="size-4.5"
+                                            />
+                                        </span>
+                                        <div>
+                                            <CardTitle className="text-base">
+                                                Delivery updates
+                                            </CardTitle>
+                                            <CardDescription>
+                                                Courier and delivery
+                                                confirmation details.
+                                            </CardDescription>
                                         </div>
-                                    </CardHeader>
-                                    <CardContent>
-                                        <dl className="grid gap-3 sm:grid-cols-2">
-                                            {order.fulfilment
-                                                .courier_name && (
-                                                <MetaItem label="Courier">
+                                    </div>
+                                </CardHeader>
+                                <CardContent>
+                                    <dl className="grid gap-3 sm:grid-cols-2">
+                                        {order.fulfilment.courier_name && (
+                                            <MetaItem label="Courier">
+                                                {order.fulfilment.courier_name}
+                                            </MetaItem>
+                                        )}
+                                        {order.fulfilment
+                                            .tracking_reference && (
+                                            <MetaItem label="Tracking reference">
+                                                <span className="font-mono text-[12.5px]">
                                                     {
                                                         order.fulfilment
-                                                            .courier_name
+                                                            .tracking_reference
                                                     }
-                                                </MetaItem>
-                                            )}
-                                            {order.fulfilment
-                                                .tracking_reference && (
-                                                <MetaItem label="Tracking reference">
-                                                    <span className="font-mono text-[12.5px]">
-                                                        {
-                                                            order.fulfilment
-                                                                .tracking_reference
-                                                        }
-                                                    </span>
-                                                </MetaItem>
-                                            )}
-                                            {order.fulfilment.delivered_to && (
-                                                <MetaItem label="Received by">
-                                                    {
-                                                        order.fulfilment
-                                                            .delivered_to
-                                                    }
-                                                </MetaItem>
-                                            )}
-                                            {order.dispatched_at_label && (
-                                                <MetaItem label="Dispatched">
-                                                    {
-                                                        order.dispatched_at_label
-                                                    }
-                                                </MetaItem>
-                                            )}
-                                            {order.delivered_at_label && (
-                                                <MetaItem label="Delivered">
-                                                    {
-                                                        order.delivered_at_label
-                                                    }
-                                                </MetaItem>
-                                            )}
-                                        </dl>
-                                    </CardContent>
-                                </Card>
-                            )}
+                                                </span>
+                                            </MetaItem>
+                                        )}
+                                        {order.fulfilment.delivered_to && (
+                                            <MetaItem label="Received by">
+                                                {order.fulfilment.delivered_to}
+                                            </MetaItem>
+                                        )}
+                                        {order.dispatched_at_label && (
+                                            <MetaItem label="Dispatched">
+                                                {order.dispatched_at_label}
+                                            </MetaItem>
+                                        )}
+                                        {order.delivered_at_label && (
+                                            <MetaItem label="Delivered">
+                                                {order.delivered_at_label}
+                                            </MetaItem>
+                                        )}
+                                    </dl>
+                                </CardContent>
+                            </Card>
+                        )}
                     </div>
 
                     <div className="grid min-w-0 gap-5">
@@ -512,14 +509,22 @@ export default function OrderShow({ order }: OrderShowProps) {
                                     </span>
                                     <div>
                                         <CardTitle className="text-base">
-                                            Delivery details
+                                            {order.is_pickup
+                                                ? 'Pickup details'
+                                                : 'Delivery details'}
                                         </CardTitle>
                                     </div>
                                 </div>
                             </CardHeader>
                             <CardContent className="grid gap-4">
                                 <dl className="grid gap-3">
-                                    <MetaItem label="Delivering to">
+                                    <MetaItem
+                                        label={
+                                            order.is_pickup
+                                                ? 'Collect from'
+                                                : 'Delivering to'
+                                        }
+                                    >
                                         {address.name && (
                                             <>
                                                 {address.name}
@@ -551,25 +556,39 @@ export default function OrderShow({ order }: OrderShowProps) {
                                                 order.customer.email}
                                         </span>
                                     </MetaItem>
-                                    <MetaItem label="Delivery estimate">
+                                    <MetaItem
+                                        label={
+                                            order.is_pickup
+                                                ? 'Collection'
+                                                : 'Delivery estimate'
+                                        }
+                                    >
                                         {order.delivery.provider_label ?? '—'}
                                         {order.delivery.eta_label
                                             ? ` · ${order.delivery.eta_label}`
                                             : ''}
                                     </MetaItem>
                                     {order.notes && (
-                                        <MetaItem label="Delivery notes">
+                                        <MetaItem
+                                            label={
+                                                order.is_pickup
+                                                    ? 'Order notes'
+                                                    : 'Delivery notes'
+                                            }
+                                        >
                                             <span className="whitespace-pre-line">
                                                 {order.notes}
                                             </span>
                                         </MetaItem>
                                     )}
                                     {pickup && pickup.address && (
-                                        <MetaItem label="Pickup point">
+                                        <MetaItem label="Store details">
                                             {pickup.name ?? 'Vape Circuit'}
                                             <br />
                                             {pickup.address}
-                                            {pickup.city ? `, ${pickup.city}` : ''}
+                                            {pickup.city
+                                                ? `, ${pickup.city}`
+                                                : ''}
                                             {pickup.phone && (
                                                 <>
                                                     <br />

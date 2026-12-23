@@ -9,12 +9,15 @@ class OrderLifecycleService
 {
     public function __construct(private readonly OrderStateMachine $machine) {}
 
-    public function recordPlacement(Order $order, string $source = OrderStatusHistory::SOURCE_CHECKOUT): OrderStatusHistory
-    {
+    public function recordPlacement(
+        Order $order,
+        string $source = OrderStatusHistory::SOURCE_CHECKOUT,
+        string $status = Order::STATUS_PENDING_PAYMENT,
+    ): OrderStatusHistory {
         return $this->history(
             $order,
             null,
-            Order::STATUS_PENDING_PAYMENT,
+            $status,
             'order_placed',
             null,
             $source,

@@ -54,6 +54,23 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    'public_url' => env('APP_PUBLIC_URL'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | HTTPS and reverse proxy handling
+    |--------------------------------------------------------------------------
+    |
+    | Behind a TLS-terminating proxy, list its addresses in TRUSTED_PROXIES
+    | (comma separated IPs/CIDRs, or "*" when the app port is not public).
+    | FORCE_HTTPS redirects plain HTTP requests to HTTPS outside local/dev.
+    |
+    */
+
+    'force_https' => (bool) env('FORCE_HTTPS', env('APP_ENV', 'production') === 'production'),
+
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

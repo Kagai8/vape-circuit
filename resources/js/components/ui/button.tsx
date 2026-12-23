@@ -26,6 +26,7 @@ export const buttonVariants = cva(
                 link: 'h-auto rounded-none px-0 text-electric-600 underline-offset-4 hover:underline active:translate-y-0',
             },
             size: {
+                xs: 'h-8 px-3 text-xs',
                 sm: 'h-9 px-4 text-[13px]',
                 md: 'h-11 px-5 text-sm',
                 lg: 'h-13 px-7 text-[15px]',

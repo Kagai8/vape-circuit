@@ -53,10 +53,9 @@ export function MobileMenu({
                 <div className="flex flex-1 flex-col overflow-y-auto p-4">
                     <nav aria-label="Mobile primary" className="vc-mobile-nav">
                         {navItems.map((item, index) =>
-                            item.href.includes('#') &&
-                            !item.href.startsWith('#') ? (
+                            item.href.includes('#') ? (
                                 <a
-                                    key={item.label}
+                                    key={`${item.href}-${index}`}
                                     href={item.href}
                                     onClick={close}
                                 >
@@ -67,7 +66,7 @@ export function MobileMenu({
                                 </a>
                             ) : (
                                 <Link
-                                    key={item.label}
+                                    key={`${item.href}-${index}`}
                                     href={item.href}
                                     onClick={close}
                                 >
@@ -123,7 +122,7 @@ export function MobileMenu({
                                             aria-hidden="true"
                                             className="size-4"
                                         />
-                                        Account overview
+                                        Profile
                                     </span>
                                     <ArrowUpRight
                                         aria-hidden="true"
@@ -141,7 +140,7 @@ export function MobileMenu({
                                                 aria-hidden="true"
                                                 className="size-4"
                                             />
-                                            Admin console
+                                            Admin dashboard
                                         </span>
                                         <ArrowUpRight
                                             aria-hidden="true"
@@ -183,16 +182,37 @@ export function MobileMenu({
                                         Shop now
                                     </Link>
                                 )}
-                                <p className="vc-mobile-note text-center">
-                                    Already have an account?{' '}
-                                    <Link
-                                        href="/login"
-                                        onClick={close}
-                                        className="font-medium text-[#0B66FF] underline underline-offset-4"
-                                    >
-                                        Sign in
-                                    </Link>
-                                </p>
+                                <div className="vc-mobile-note text-center">
+                                    <p>
+                                        Already have an account?{' '}
+                                        <Link
+                                            href="/login"
+                                            onClick={close}
+                                            className="font-medium text-[#0B66FF] underline underline-offset-4"
+                                        >
+                                            Sign in
+                                        </Link>
+                                    </p>
+                                    <p className="mt-2">
+                                        New to Vape Circuit?{' '}
+                                        <Link
+                                            href="/register"
+                                            onClick={close}
+                                            className="font-medium text-[#0B66FF] underline underline-offset-4"
+                                        >
+                                            Create an account
+                                        </Link>
+                                    </p>
+                                    <p className="mt-2">
+                                        <Link
+                                            href="/track"
+                                            onClick={close}
+                                            className="font-medium text-[#0B66FF] underline underline-offset-4"
+                                        >
+                                            Track an order
+                                        </Link>
+                                    </p>
+                                </div>
                             </>
                         )}
                     </div>

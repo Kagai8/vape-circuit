@@ -47,7 +47,7 @@
                     <tr>
                         <td class="vc-email-pad" style="padding:24px 32px;background-color:#f7f9fe;border-top:1px solid #e5ebf6;font-size:12px;line-height:18px;color:#6d737e;">
                             @yield('footer')
-                            <p style="margin:12px 0 0;">You received this email because an order was placed with Vape Circuit.</p>
+                            <p style="margin:12px 0 0;">@yield('footer_note', 'You received this email because an order was placed with Vape Circuit.')</p>
                         </td>
                     </tr>
                 </table>

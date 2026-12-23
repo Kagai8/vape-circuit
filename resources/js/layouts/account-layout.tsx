@@ -14,11 +14,7 @@ import {
 import type { ReactNode } from 'react';
 
 type AccountSection =
-    | 'overview'
-    | 'profile'
-    | 'orders'
-    | 'addresses'
-    | 'security';
+    'overview' | 'profile' | 'orders' | 'addresses' | 'security';
 
 interface AccountLayoutProps {
     title: string;

@@ -38,7 +38,7 @@ class PaymentService
      * @throws PaymentGatewayException
      * @throws ValidationException
      */
-    public function beginPayment(Order $order): Payment
+    public function beginPayment(Order $order, ?string $method = null): Payment
     {
         if ($order->status !== Order::STATUS_PENDING_PAYMENT) {
             throw ValidationException::withMessages([
@@ -65,11 +65,17 @@ class PaymentService
 
         $gateway = $this->gateways->current();
         $provider = $gateway->identifier();
+        $channels = match ($method) {
+            Order::PAYMENT_MPESA => ['mobile_money'],
+            Order::PAYMENT_CARD => ['card'],
+            default => null,
+        };
 
         $existing = $order->payments()
             ->where('provider', $provider)
             ->where('status', Payment::STATUS_PENDING)
             ->whereNotNull('authorization_url')
+            ->when($method !== null, fn ($query) => $query->where('gateway_payload->payment_method', $method))
             ->orderByDesc('id')
             ->first();
 
@@ -86,6 +92,7 @@ class PaymentService
             'amount' => $order->total,
             'currency' => $order->currency,
             'status' => Payment::STATUS_PENDING,
+            'channel' => $method === Order::PAYMENT_MPESA ? 'mobile_money' : ($method === Order::PAYMENT_CARD ? 'card' : null),
         ]);
 
         try {
@@ -101,6 +108,7 @@ class PaymentService
                     'customer_name' => $order->customer_name,
                 ],
                 customerName: $order->customer_name,
+                channels: $channels,
             ));
         } catch (PaymentGatewayException $exception) {
             $payment->forceFill([
@@ -116,6 +124,7 @@ class PaymentService
             'gateway_payload' => [
                 'initialized' => $session->raw,
                 'access_code' => $session->accessCode,
+                'payment_method' => $method,
             ],
         ])->save();
 
@@ -503,6 +512,10 @@ class PaymentService
                 if ($recipient !== '') {
                     $attributes['delivered_to'] = Str::limit($recipient, 120, '');
                 }
+
+                if ($locked->isCod() && $this->settleCodPayment($locked)) {
+                    $attributes['paid_at'] = $locked->paid_at ?? now();
+                }
             }
 
             $this->lifecycle->transition(
@@ -542,6 +555,8 @@ class PaymentService
             ]);
         }
 
+        $this->failPendingCodPayments($order);
+
         $mustRestoreHeldStock = in_array($previousStatus, [
             Order::STATUS_PENDING_PAYMENT,
             Order::STATUS_PAYMENT_REVIEW,
@@ -572,6 +587,52 @@ class PaymentService
         );
 
         return $order;
+    }
+
+    private function settleCodPayment(Order $order): bool
+    {
+        $payment = Payment::query()
+            ->where('order_id', $order->id)
+            ->where('provider', 'cod')
+            ->orderByDesc('id')
+            ->lockForUpdate()
+            ->first();
+
+        if ($payment === null) {
+            return false;
+        }
+
+        if ($payment->isPending()) {
+            $this->payments->assert($payment->status, Payment::STATUS_SUCCESSFUL);
+
+            $payment->forceFill([
+                'status' => Payment::STATUS_SUCCESSFUL,
+                'paid_at' => now(),
+                'failure_reason' => null,
+                'review_reason' => null,
+            ])->save();
+        }
+
+        return $payment->fresh()?->hasCapturedFunds() ?? false;
+    }
+
+    private function failPendingCodPayments(Order $order): void
+    {
+        $payments = Payment::query()
+            ->where('order_id', $order->id)
+            ->where('provider', 'cod')
+            ->where('status', Payment::STATUS_PENDING)
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($payments as $payment) {
+            $this->payments->assert($payment->status, Payment::STATUS_FAILED);
+
+            $payment->forceFill([
+                'status' => Payment::STATUS_FAILED,
+                'failure_reason' => 'Order cancelled before cash was collected.',
+            ])->save();
+        }
     }
 
     private function markLatestPaymentAccepted(Order $order): ?Payment

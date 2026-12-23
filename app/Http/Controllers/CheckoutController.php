@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Mail\NewOrderAdminAlert;
-use App\Mail\OrderReceivedMail;
 use App\Models\Order;
 use App\Services\Cart\CartManager;
 use App\Services\Cart\CartService;
@@ -11,7 +10,11 @@ use App\Services\Checkout\OrderPlacementService;
 use App\Services\Delivery\DeliveryQuoteException;
 use App\Services\Delivery\DeliveryQuoteRequest;
 use App\Services\Delivery\DeliveryQuoteService;
+use App\Services\Notifications\AdminAlertRecipients;
+use App\Services\Orders\OrderCommunicationService;
+use App\Services\Payments\PaymentGatewayManager;
 use App\Services\Settings\StoreSettings;
+use App\Services\Sms\OrderSmsNotifier;
 use App\Support\Kes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -31,6 +34,10 @@ class CheckoutController extends Controller
         private readonly DeliveryQuoteService $delivery,
         private readonly OrderPlacementService $placement,
         private readonly StoreSettings $settings,
+        private readonly AdminAlertRecipients $adminRecipients,
+        private readonly OrderSmsNotifier $orderSms,
+        private readonly OrderCommunicationService $communications,
+        private readonly PaymentGatewayManager $gateways,
     ) {}
 
     public function index(Request $request): Response|RedirectResponse
@@ -69,20 +76,52 @@ class CheckoutController extends Controller
             ],
             'idempotency_key' => (string) Str::uuid(),
             'reservation_minutes' => max(1, (int) config('storefront.checkout.reservation_minutes', 30)),
+            'delivery_options' => [
+                'provider' => $this->settings->delivery()['provider'],
+                'provider_label' => $this->delivery->providerLabel(),
+                'enabled' => $this->settings->deliveryEnabled(),
+                'live_quotes' => $this->settings->delivery()['provider'] === 'uber_direct'
+                    && $this->settings->uberLiveQuotesEnabled()
+                    && $this->settings->uberDirectConfigured(),
+                'pickup' => $this->settings->pickup(),
+                'pickup_coordinates' => $this->settings->pickupCoordinates(),
+            ],
+            'payment_options' => [
+                'online_available' => $this->gateways->available(),
+                'provider' => $this->gateways->providerLabel(),
+                'cod_enabled' => $this->settings->codEnabled(),
+                'cod_instructions' => $this->settings->codInstructions(),
+                'methods' => [
+                    ['value' => Order::PAYMENT_MPESA, 'label' => 'M-Pesa', 'description' => 'Pay securely with M-Pesa on the checkout page.'],
+                    ['value' => Order::PAYMENT_CARD, 'label' => 'Card', 'description' => 'Visa or Mastercard via a secure hosted payment page.'],
+                    ['value' => Order::PAYMENT_COD, 'label' => 'Cash on delivery', 'description' => $this->settings->codInstructions(), 'enabled' => $this->settings->codEnabled()],
+                ],
+            ],
         ]);
     }
 
     public function quote(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'address_line1' => ['required', 'string', 'min:3', 'max:160'],
-            'address_line2' => ['nullable', 'string', 'max:160'],
-            'area' => ['nullable', 'string', 'max:120'],
-            'city' => ['required', 'string', 'max:120'],
-            'postal_code' => ['nullable', 'string', 'max:12', 'regex:/^[0-9]{5}$/'],
-        ], [
-            'postal_code.regex' => 'Postal code should be 5 digits, e.g. 00100.',
-        ]);
+        $method = $request->input('delivery_method', Order::METHOD_DELIVERY);
+        $method = $method === Order::METHOD_PICKUP ? Order::METHOD_PICKUP : Order::METHOD_DELIVERY;
+
+        if ($method === Order::METHOD_DELIVERY && ! $this->settings->deliveryEnabled()) {
+            return response()->json(['message' => 'Delivery is not available right now. Please choose pickup from the store.'], 422);
+        }
+
+        $validated = $method === Order::METHOD_PICKUP
+            ? []
+            : $request->validate([
+                'address_line1' => ['required', 'string', 'min:3', 'max:160'],
+                'address_line2' => ['nullable', 'string', 'max:160'],
+                'area' => ['nullable', 'string', 'max:120'],
+                'city' => ['required', 'string', 'max:120'],
+                'postal_code' => ['nullable', 'string', 'max:12', 'regex:/^[0-9]{5}$/'],
+                'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
+                'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
+            ], [
+                'postal_code.regex' => 'Postal code should be 5 digits, e.g. 00100.',
+            ]);
 
         $cart = $this->carts->current($request);
         $snapshot = $this->cartService->snapshot($cart);
@@ -95,10 +134,14 @@ class CheckoutController extends Controller
             return response()->json(['message' => 'Some items in your cart need attention before checkout.'], 422);
         }
 
-        try {
-            $quote = $this->delivery->quote($this->quoteRequest($validated));
-        } catch (DeliveryQuoteException $exception) {
-            return response()->json(['message' => $exception->getMessage()], 503);
+        if ($method === Order::METHOD_PICKUP) {
+            $quote = $this->delivery->pickupQuote();
+        } else {
+            try {
+                $quote = $this->delivery->quote($this->quoteRequest($validated));
+            } catch (DeliveryQuoteException $exception) {
+                return response()->json(['message' => $exception->getMessage()], 503);
+            }
         }
 
         $subtotal = (float) $snapshot['subtotal'];
@@ -106,6 +149,7 @@ class CheckoutController extends Controller
         $total = round($subtotal + $fee, 2);
 
         return response()->json([
+            'delivery_method' => $method,
             'quote' => $quote->toArray(),
             'totals' => [
                 'subtotal' => $subtotal,
@@ -128,21 +172,54 @@ class CheckoutController extends Controller
             ]);
         }
 
+        $request->merge([
+            'delivery_method' => $request->input('delivery_method', Order::METHOD_DELIVERY) === Order::METHOD_PICKUP
+                ? Order::METHOD_PICKUP
+                : Order::METHOD_DELIVERY,
+        ]);
+
+        $isPickup = $request->input('delivery_method') === Order::METHOD_PICKUP;
+        $addressRule = $isPickup ? 'nullable' : 'required';
+
+        if (! $isPickup && ! $this->settings->deliveryEnabled()) {
+            throw ValidationException::withMessages([
+                'delivery_method' => 'Delivery is not available right now. Please choose pickup from the store.',
+            ]);
+        }
+
         $validated = $request->validate([
             'idempotency_key' => ['required', 'string', 'max:64'],
+            'delivery_method' => ['required', 'string', 'in:delivery,pickup'],
+            'payment_method' => ['nullable', 'string', 'in:mpesa,card,cod'],
             'customer_name' => ['required', 'string', 'max:120'],
             'customer_email' => ['required', 'string', 'email', 'max:190'],
             'customer_phone' => ['required', 'string', 'max:20', 'regex:/^(?:\+?254|0)?[17]\d{8}$/'],
-            'address_line1' => ['required', 'string', 'min:3', 'max:160'],
+            'address_line1' => [$addressRule, 'string', 'min:3', 'max:160'],
             'address_line2' => ['nullable', 'string', 'max:160'],
             'area' => ['nullable', 'string', 'max:120'],
-            'city' => ['required', 'string', 'max:120'],
+            'city' => [$addressRule, 'string', 'max:120'],
             'postal_code' => ['nullable', 'string', 'max:12', 'regex:/^[0-9]{5}$/'],
+            'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
             'delivery_notes' => ['nullable', 'string', 'max:1000'],
         ], [
             'customer_phone.regex' => 'Enter a valid Kenyan mobile number, e.g. 0712 345 678 or +254712345678.',
             'postal_code.regex' => 'Postal code should be 5 digits, e.g. 00100.',
         ]);
+
+        $paymentMethod = $validated['payment_method'] ?? null;
+
+        if ($paymentMethod === Order::PAYMENT_COD && ! $this->settings->codEnabled()) {
+            throw ValidationException::withMessages([
+                'payment_method' => 'Cash on delivery is not available right now. Please choose another payment method.',
+            ]);
+        }
+
+        if (in_array($paymentMethod, [Order::PAYMENT_MPESA, Order::PAYMENT_CARD], true) && ! $this->gateways->available()) {
+            throw ValidationException::withMessages([
+                'payment_method' => 'Online payments are not available right now. Please choose cash on delivery or try again shortly.',
+            ]);
+        }
 
         // Replaying the same submission (double click, retry) returns the
         // original order instead of creating a second one.
@@ -170,9 +247,16 @@ class CheckoutController extends Controller
             ]);
         }
 
+        $addressRequest = null;
+
         try {
-            // Always price delivery server-side; client totals are never trusted.
-            $quote = $this->delivery->quote($this->quoteRequest($validated));
+            if ($isPickup) {
+                $quote = $this->delivery->pickupQuote();
+            } else {
+                // Always price delivery server-side; client totals are never trusted.
+                $addressRequest = $this->quoteRequest($validated);
+                $quote = $this->delivery->quote($addressRequest);
+            }
         } catch (DeliveryQuoteException $exception) {
             throw ValidationException::withMessages(['delivery' => $exception->getMessage()]);
         }
@@ -185,20 +269,21 @@ class CheckoutController extends Controller
                 'customer_phone' => $validated['customer_phone'],
                 'delivery_notes' => $validated['delivery_notes'] ?? null,
             ],
-            $this->quoteRequest($validated),
+            $addressRequest,
             $quote,
             $request->user(),
             $validated['idempotency_key'],
+            $validated['delivery_method'],
+            $paymentMethod,
         );
 
-        $confirmationUrl = $this->confirmationUrl($order);
-        $adminEmail = $this->settings->contact()['email'];
+        $confirmationUrl = $this->communications->orderReceived($order);
 
-        Mail::to($order->customer_email)->queue(new OrderReceivedMail($order, $confirmationUrl));
-
-        if ($adminEmail !== '') {
+        foreach ($this->adminRecipients->emails() as $adminEmail) {
             Mail::to($adminEmail)->queue(new NewOrderAdminAlert($order));
         }
+
+        $this->orderSms->placed($order);
 
         $isOwner = $request->user() !== null
             && (int) $order->user_id === (int) $request->user()->id;
@@ -221,6 +306,8 @@ class CheckoutController extends Controller
             area: $data['area'] ?? null,
             city: (string) $data['city'],
             postalCode: $data['postal_code'] ?? null,
+            latitude: isset($data['latitude']) ? (float) $data['latitude'] : null,
+            longitude: isset($data['longitude']) ? (float) $data['longitude'] : null,
         );
     }
 

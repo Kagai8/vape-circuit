@@ -1,8 +1,12 @@
 import { SeoHead } from '@/components/seo-head';
 import { ProductImage } from '@/components/storefront/product-image';
 import StorefrontLayout from '@/layouts/storefront-layout';
+import { trackAddPaymentInfo, trackPurchaseOnce } from '@/lib/analytics';
 import type { SharedPageProps } from '@/types';
-import type { OrderConfirmationPayload } from '@/types/checkout';
+import type {
+    OrderConfirmationPayload,
+    PurchaseAnalyticsPayload,
+} from '@/types/checkout';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowRight,
@@ -13,13 +17,17 @@ import {
     Phone,
     ShieldCheck,
     ShoppingBag,
+    Store,
     Truck,
     XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface OrderConfirmationProps {
     order: OrderConfirmationPayload;
+    analytics?: {
+        purchase?: PurchaseAnalyticsPayload | null;
+    };
 }
 
 interface PaymentPresentation {
@@ -186,12 +194,23 @@ function presentPayment(order: OrderConfirmationPayload): PaymentPresentation {
     };
 }
 
-export default function OrderConfirmation({ order }: OrderConfirmationProps) {
+export default function OrderConfirmation({
+    order,
+    analytics,
+}: OrderConfirmationProps) {
     const { storefront } = usePage<SharedPageProps>().props;
     const contactEmail = storefront.contact.email;
     const firstName =
         order.customer.name.split(/\s+/)[0] || order.customer.name;
     const [processingPayment, setProcessingPayment] = useState(false);
+    const isPickup = order.is_pickup || order.delivery_method === 'pickup';
+    const pickupDetails = order.delivery.pickup ?? order.address.store ?? null;
+
+    useEffect(() => {
+        if (analytics?.purchase) {
+            trackPurchaseOnce(analytics.purchase);
+        }
+    }, [analytics?.purchase]);
 
     const presentation = presentPayment(order);
     const isPaid = order.status === 'paid';
@@ -237,6 +256,18 @@ export default function OrderConfirmation({ order }: OrderConfirmationProps) {
         if (!order.payment.pay_url || processingPayment) {
             return;
         }
+
+        trackAddPaymentInfo(
+            order.items.map((item) => ({
+                item_id: item.sku || String(item.id),
+                item_name: item.product_name,
+                item_variant: item.variant_name,
+                price: item.unit_price,
+                quantity: item.quantity,
+            })),
+            order.payment.provider_label ?? 'Hosted checkout',
+            order.total,
+        );
 
         setProcessingPayment(true);
         router.post(
@@ -487,7 +518,9 @@ export default function OrderConfirmation({ order }: OrderConfirmationProps) {
                                 aria-labelledby="order-delivery-title"
                             >
                                 <h2 id="order-delivery-title">
-                                    Delivery details
+                                    {isPickup
+                                        ? 'Pickup details'
+                                        : 'Delivery details'}
                                 </h2>
                                 <div className="vc-order-details">
                                     <div className="vc-order-detail">
@@ -495,18 +528,50 @@ export default function OrderConfirmation({ order }: OrderConfirmationProps) {
                                             className="vc-order-detail-icon"
                                             aria-hidden="true"
                                         >
-                                            <MapPin className="size-4" />
+                                            {isPickup ? (
+                                                <Store className="size-4" />
+                                            ) : (
+                                                <MapPin className="size-4" />
+                                            )}
                                         </span>
                                         <div>
                                             <p className="vc-order-detail-label">
-                                                Delivering to
+                                                {isPickup
+                                                    ? 'Collect from'
+                                                    : 'Delivering to'}
                                             </p>
-                                            <p className="vc-order-detail-value">
-                                                {order.address.name}
-                                            </p>
-                                            <p className="vc-order-detail-copy">
-                                                {order.address.formatted}
-                                            </p>
+                                            {isPickup && pickupDetails ? (
+                                                <>
+                                                    <p className="vc-order-detail-value">
+                                                        {pickupDetails.name}
+                                                    </p>
+                                                    <p className="vc-order-detail-copy">
+                                                        {pickupDetails.address}
+                                                        {pickupDetails.city
+                                                            ? `, ${pickupDetails.city}`
+                                                            : ''}
+                                                    </p>
+                                                    {pickupDetails.phone && (
+                                                        <p className="vc-order-detail-copy">
+                                                            {
+                                                                pickupDetails.phone
+                                                            }
+                                                        </p>
+                                                    )}
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <p className="vc-order-detail-value">
+                                                        {order.address.name}
+                                                    </p>
+                                                    <p className="vc-order-detail-copy">
+                                                        {
+                                                            order.address
+                                                                .formatted
+                                                        }
+                                                    </p>
+                                                </>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="vc-order-detail">
@@ -538,7 +603,9 @@ export default function OrderConfirmation({ order }: OrderConfirmationProps) {
                                             </span>
                                             <div>
                                                 <p className="vc-order-detail-label">
-                                                    Delivery notes
+                                                    {isPickup
+                                                        ? 'Order notes'
+                                                        : 'Delivery notes'}
                                                 </p>
                                                 <p className="vc-order-detail-copy">
                                                     {order.address.notes}
@@ -551,18 +618,22 @@ export default function OrderConfirmation({ order }: OrderConfirmationProps) {
                                             className="vc-order-detail-icon"
                                             aria-hidden="true"
                                         >
-                                            <Truck className="size-4" />
+                                            {isPickup ? (
+                                                <Clock3 className="size-4" />
+                                            ) : (
+                                                <Truck className="size-4" />
+                                            )}
                                         </span>
                                         <div>
                                             <p className="vc-order-detail-label">
-                                                Estimated delivery
+                                                {isPickup
+                                                    ? 'Collection'
+                                                    : 'Estimated delivery'}
                                             </p>
                                             <p className="vc-order-detail-copy">
-                                                {order.delivery.eta_label ??
-                                                    'Confirmed by email'}
-                                                {order.delivery.provider_label
-                                                    ? ` via ${order.delivery.provider_label}`
-                                                    : ''}
+                                                {isPickup
+                                                    ? 'We will email you when your order is ready to collect at the store.'
+                                                    : `${order.delivery.eta_label ?? 'Confirmed by email'}${order.delivery.provider_label ? ` via ${order.delivery.provider_label}` : ''}`}
                                             </p>
                                         </div>
                                     </div>
@@ -606,8 +677,14 @@ export default function OrderConfirmation({ order }: OrderConfirmationProps) {
                                         <dd>{order.subtotal_label}</dd>
                                     </div>
                                     <div>
-                                        <dt>Delivery</dt>
-                                        <dd>{order.delivery_fee_label}</dd>
+                                        <dt>
+                                            {isPickup ? 'Pickup' : 'Delivery'}
+                                        </dt>
+                                        <dd>
+                                            {isPickup
+                                                ? 'Free'
+                                                : order.delivery_fee_label}
+                                        </dd>
                                     </div>
                                 </dl>
                                 <div className="vc-cart-summary-total">

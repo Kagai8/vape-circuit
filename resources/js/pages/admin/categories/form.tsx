@@ -123,7 +123,7 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
             }
             active="catalogue"
         >
-            <form onSubmit={submit} className="grid gap-5">
+            <form onSubmit={submit} className="grid grid-cols-1 gap-5">
                 {(clientError !== null || errorSummary.length > 0) && (
                     <Alert
                         variant="danger"
@@ -141,8 +141,8 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                     </Alert>
                 )}
 
-                <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
-                    <div className="grid gap-5">
+                <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+                    <div className="grid grid-cols-1 gap-5">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Category details</CardTitle>
@@ -151,8 +151,8 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                                     category page and catalogue filters.
                                 </CardDescription>
                             </CardHeader>
-                            <CardContent className="grid gap-4">
-                                <div className="grid gap-4 sm:grid-cols-2">
+                            <CardContent className="grid grid-cols-1 gap-4">
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                     <Field
                                         label="Name"
                                         htmlFor="category-name"
@@ -285,7 +285,7 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                                     automatically.
                                 </CardDescription>
                             </CardHeader>
-                            <CardContent className="grid gap-4">
+                            <CardContent className="grid grid-cols-1 gap-4">
                                 {hasCurrentImage && category?.image && (
                                     <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface-subtle/50 p-3">
                                         <div className="aspect-[4/3] w-32 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-subtle">
@@ -334,7 +334,7 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                         </Card>
                     </div>
 
-                    <div className="grid gap-5">
+                    <div className="grid grid-cols-1 gap-5">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Visibility</CardTitle>
@@ -343,7 +343,7 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                                     excluded from the shop.
                                 </CardDescription>
                             </CardHeader>
-                            <CardContent className="grid gap-4">
+                            <CardContent className="grid grid-cols-1 gap-4">
                                 <label className="flex items-start gap-2.5 text-sm text-ink-soft">
                                     <Checkbox
                                         className="mt-0.5"
@@ -376,7 +376,7 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                                     engines and link previews.
                                 </CardDescription>
                             </CardHeader>
-                            <CardContent className="grid gap-4">
+                            <CardContent className="grid grid-cols-1 gap-4">
                                 <Field
                                     label="Meta title"
                                     htmlFor="category-meta-title"
@@ -420,7 +420,7 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                         </Card>
 
                         <Card>
-                            <CardContent className="grid gap-3 pt-5 sm:pt-6">
+                            <CardContent className="grid grid-cols-1 gap-3 pt-5 sm:pt-6">
                                 <Button
                                     type="submit"
                                     size="lg"

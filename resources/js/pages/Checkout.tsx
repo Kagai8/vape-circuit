@@ -1,4 +1,5 @@
 import { SeoHead } from '@/components/seo-head';
+import { LocationPicker, type PickedPlace } from '@/components/storefront/location-picker';
 import { ProductImage } from '@/components/storefront/product-image';
 import { Alert } from '@/components/ui/alert';
 import { Field } from '@/components/ui/field';
@@ -13,19 +14,28 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import StorefrontLayout from '@/layouts/storefront-layout';
+import { trackAddShippingInfo, trackBeginCheckout } from '@/lib/analytics';
 import type {
     CheckoutPageProps,
     CheckoutQuoteResponse,
     CheckoutTotals,
+    DeliveryMethod,
     DeliveryQuotePayload,
 } from '@/types/checkout';
 import { Link, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
+    Banknote,
+    Check,
     Clock3,
+    CreditCard,
+    LocateFixed,
     MapPin,
     RefreshCw,
+    Search,
     ShieldCheck,
+    Smartphone,
+    Store,
     Truck,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
@@ -66,14 +76,35 @@ function formatCountdown(totalSeconds: number): string {
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
+type PaymentMethod = 'mpesa' | 'card' | 'cod';
+
+function initialPaymentMethod(options: CheckoutPageProps['payment_options']): PaymentMethod {
+    if (options.online_available) {
+        return 'mpesa';
+    }
+
+    if (options.cod_enabled) {
+        return 'cod';
+    }
+
+    return 'mpesa';
+}
+
 export default function Checkout({
     cart,
     defaults,
     idempotency_key,
     reservation_minutes,
+    delivery_options,
+    payment_options,
 }: CheckoutPageProps) {
+    const deliveryEnabled = delivery_options.enabled;
     const form = useForm({
         idempotency_key,
+        delivery_method: (deliveryEnabled
+            ? 'delivery'
+            : 'pickup') as DeliveryMethod,
+        payment_method: initialPaymentMethod(payment_options),
         customer_name: defaults.customer_name,
         customer_email: defaults.customer_email,
         customer_phone: defaults.customer_phone ?? '',
@@ -82,6 +113,8 @@ export default function Checkout({
         area: defaults.area ?? '',
         city: defaults.city || 'Nairobi',
         postal_code: defaults.postal_code ?? '',
+        latitude: '',
+        longitude: '',
         delivery_notes: defaults.delivery_notes ?? '',
     });
     const formRef = useRef(form);
@@ -91,6 +124,12 @@ export default function Checkout({
     const [nowMs, setNowMs] = useState(() => Date.now());
     const [summaryOpen, setSummaryOpen] = useState(false);
     const [submitted, setSubmitted] = useState(false);
+    const [addressSearch, setAddressSearch] = useState(defaults.address_line1 ?? '');
+    const [suggestions, setSuggestions] = useState<PickedPlace[]>([]);
+    const [searching, setSearching] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [geoLoading, setGeoLoading] = useState(false);
+    const [geoError, setGeoError] = useState<string | null>(null);
 
     const abortRef = useRef<AbortController | null>(null);
     const requestSeqRef = useRef(0);
@@ -98,6 +137,11 @@ export default function Checkout({
     const previousFieldValuesRef = useRef<Record<string, string>>({
         ...form.data,
     });
+    const beginCheckoutTrackedRef = useRef(false);
+    const shippingTrackedRef = useRef<string | null>(null);
+    const isPickup = form.data.delivery_method === 'pickup';
+    const paymentMethod = form.data.payment_method;
+    const isCod = paymentMethod === 'cod';
 
     // Clear a field's validation message as soon as the shopper edits it.
     useEffect(() => {
@@ -148,6 +192,8 @@ export default function Checkout({
             area: form.data.area,
             city: form.data.city,
             postal_code: form.data.postal_code,
+            latitude: form.data.latitude,
+            longitude: form.data.longitude,
         }),
         [
             form.data.address_line1,
@@ -155,14 +201,58 @@ export default function Checkout({
             form.data.area,
             form.data.city,
             form.data.postal_code,
+            form.data.latitude,
+            form.data.longitude,
         ],
     );
-    const addressKey = JSON.stringify(address);
     const addressComplete =
-        address.address_line1.trim().length >= 3 &&
-        address.city.trim().length > 0;
+        isPickup ||
+        (address.address_line1.trim().length >= 3 &&
+            address.city.trim().length > 0);
+    const quotePayload = useMemo(
+        () =>
+            isPickup
+                ? { delivery_method: 'pickup' as const }
+                : {
+                      delivery_method: 'delivery' as const,
+                      address_line1: address.address_line1,
+                      address_line2: address.address_line2,
+                      area: address.area,
+                      city: address.city,
+                      postal_code: address.postal_code,
+                      ...(address.latitude !== '' && address.longitude !== ''
+                          ? {
+                                latitude: Number(address.latitude),
+                                longitude: Number(address.longitude),
+                            }
+                          : {}),
+                  },
+        [isPickup, address],
+    );
+    const quoteKey = JSON.stringify(quotePayload);
 
-    const fetchQuote = useCallback(async (payload: typeof address) => {
+    const analyticsItems = useMemo(
+        () =>
+            cart.items.map((line) => ({
+                item_id: line.sku || String(line.variant_id),
+                item_name: line.product_name,
+                item_variant: line.variant_name,
+                price: line.unit_price,
+                quantity: line.quantity,
+            })),
+        [cart.items],
+    );
+
+    useEffect(() => {
+        if (beginCheckoutTrackedRef.current) {
+            return;
+        }
+
+        beginCheckoutTrackedRef.current = true;
+        trackBeginCheckout(analyticsItems, cart.subtotal);
+    }, [analyticsItems, cart.subtotal]);
+
+    const fetchQuote = useCallback(async (payload: typeof quotePayload) => {
         abortRef.current?.abort();
         const controller = new AbortController();
         abortRef.current = controller;
@@ -274,8 +364,8 @@ export default function Checkout({
         }
 
         autoRefreshRef.current = null;
-        void fetchQuote(address);
-    }, [address, addressComplete, fetchQuote]);
+        void fetchQuote(quotePayload);
+    }, [quotePayload, addressComplete, fetchQuote]);
 
     useEffect(() => {
         if (!addressComplete) {
@@ -286,14 +376,17 @@ export default function Checkout({
             return;
         }
 
-        const timer = window.setTimeout(() => {
-            autoRefreshRef.current = null;
-            void fetchQuote(address);
-        }, 600);
+        const timer = window.setTimeout(
+            () => {
+                autoRefreshRef.current = null;
+                void fetchQuote(quotePayload);
+            },
+            isPickup ? 0 : 600,
+        );
 
         return () => window.clearTimeout(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [addressKey, addressComplete, fetchQuote]);
+    }, [quoteKey, addressComplete, fetchQuote]);
 
     useEffect(() => {
         return () => abortRef.current?.abort();
@@ -331,9 +424,15 @@ export default function Checkout({
             autoRefreshRef.current !== quoteState.quote.quote_id
         ) {
             autoRefreshRef.current = quoteState.quote.quote_id;
-            void fetchQuote(address);
+            void fetchQuote(quotePayload);
         }
-    }, [quoteExpired, quoteState.quote, addressComplete, address, fetchQuote]);
+    }, [
+        quoteExpired,
+        quoteState.quote,
+        addressComplete,
+        quotePayload,
+        fetchQuote,
+    ]);
 
     const totals = quoteState.status === 'ready' ? quoteState.totals : null;
     const totalLabel = totals?.total_label ?? cart.subtotal_label;
@@ -342,6 +441,196 @@ export default function Checkout({
         quoteState.quote !== null &&
         !quoteExpired;
     const canPlaceOrder = quoteReady && !form.processing;
+
+    useEffect(() => {
+        if (!quoteReady || !quoteState.quote) {
+            return;
+        }
+
+        const tier =
+            form.data.delivery_method === 'pickup'
+                ? 'Pickup from store'
+                : quoteState.quote.provider_label;
+        const trackingKey = `${form.data.delivery_method}:${tier}`;
+
+        if (shippingTrackedRef.current === trackingKey) {
+            return;
+        }
+
+        shippingTrackedRef.current = trackingKey;
+        trackAddShippingInfo(
+            analyticsItems,
+            tier,
+            totals?.total ?? cart.subtotal,
+        );
+    }, [
+        quoteReady,
+        quoteState.quote,
+        form.data.delivery_method,
+        analyticsItems,
+        totals?.total,
+        cart.subtotal,
+    ]);
+
+    const applyPlace = useCallback(
+        (place: PickedPlace) => {
+            formRef.current.setData((data) => ({
+                ...data,
+                address_line1: place.line1 || data.address_line1,
+                area: place.area || data.area,
+                city: place.city || data.city,
+                postal_code: place.postal_code || data.postal_code,
+                latitude: String(place.latitude),
+                longitude: String(place.longitude),
+            }));
+            if (place.label) {
+                setAddressSearch(place.line1 || place.label);
+            }
+            (formRef.current.clearErrors as (...fields: string[]) => void)(
+                'address_line1',
+                'city',
+                'latitude',
+                'longitude',
+            );
+            setSuggestions([]);
+            setSearchOpen(false);
+        },
+        [],
+    );
+
+    const reverseGeocode = useCallback(
+        async (latitude: number, longitude: number) => {
+            try {
+                const response = await fetch(
+                    `/locations/reverse?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}`,
+                    {
+                        headers: { Accept: 'application/json' },
+                        credentials: 'same-origin',
+                    },
+                );
+                const body = (await response.json().catch(() => null)) as {
+                    result?: PickedPlace | null;
+                } | null;
+
+                if (response.ok && body?.result) {
+                    applyPlace(body.result);
+                }
+            } catch {
+                // Keep the coordinates even when lookup of the street name fails.
+            }
+        },
+        [applyPlace],
+    );
+
+    useEffect(() => {
+        const query = addressSearch.trim();
+
+        if (
+            query.length < 3 ||
+            query === form.data.address_line1 ||
+            !searchOpen
+        ) {
+            setSearching(false);
+            return;
+        }
+
+        const controller = new AbortController();
+        setSearching(true);
+        const timer = window.setTimeout(async () => {
+            try {
+                const response = await fetch(
+                    `/locations/search?q=${encodeURIComponent(query)}`,
+                    {
+                        headers: { Accept: 'application/json' },
+                        credentials: 'same-origin',
+                        signal: controller.signal,
+                    },
+                );
+                const body = (await response.json().catch(() => null)) as {
+                    results?: PickedPlace[];
+                } | null;
+
+                if (response.ok) {
+                    setSuggestions(Array.isArray(body?.results) ? body.results : []);
+                }
+            } catch (error) {
+                if ((error as Error).name !== 'AbortError') {
+                    setSuggestions([]);
+                }
+            } finally {
+                setSearching(false);
+            }
+        }, 450);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [addressSearch, searchOpen, form.data.address_line1]);
+
+    const pickOnMap = useCallback(
+        (place: PickedPlace) => {
+            formRef.current.setData((data) => ({
+                ...data,
+                latitude: String(place.latitude),
+                longitude: String(place.longitude),
+            }));
+            void reverseGeocode(place.latitude, place.longitude);
+        },
+        [reverseGeocode],
+    );
+
+    const useMyLocation = () => {
+        if (!navigator.geolocation) {
+            setGeoError('Your browser does not support location sharing. Search for your street or tap the map instead.');
+            return;
+        }
+
+        setGeoError(null);
+        setGeoLoading(true);
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                const lat = Number(position.coords.latitude.toFixed(6));
+                const lng = Number(position.coords.longitude.toFixed(6));
+                formRef.current.setData((data) => ({
+                    ...data,
+                    latitude: String(lat),
+                    longitude: String(lng),
+                }));
+                void reverseGeocode(lat, lng);
+                setGeoLoading(false);
+            },
+            () => {
+                setGeoError('We could not access your location. Search for your street or tap the map instead.');
+                setGeoLoading(false);
+            },
+            { enableHighAccuracy: true, timeout: 10000 },
+        );
+    };
+
+    const setDeliveryMethod = (method: DeliveryMethod) => {
+        if (method === 'delivery' && !deliveryEnabled) {
+            return;
+        }
+
+        if (form.data.delivery_method === method) {
+            return;
+        }
+
+        form.setData('delivery_method', method);
+
+        if (method === 'pickup') {
+            (form.clearErrors as (...fields: string[]) => void)(
+                'address_line1',
+                'address_line2',
+                'area',
+                'city',
+                'postal_code',
+            );
+        } else {
+            shippingTrackedRef.current = null;
+        }
+    };
 
     const errors = form.errors as Record<string, string | undefined>;
     const cartError = errors.cart;
@@ -381,13 +670,20 @@ export default function Checkout({
             {quoteState.status === 'idle' && (
                 <>
                     <span className="vc-quote-icon" aria-hidden="true">
-                        <Truck className="size-4" />
+                        {isPickup ? (
+                            <Store className="size-4" />
+                        ) : (
+                            <Truck className="size-4" />
+                        )}
                     </span>
                     <div>
-                        <p className="vc-quote-title">Delivery estimate</p>
+                        <p className="vc-quote-title">
+                            {isPickup ? 'Pickup option' : 'Delivery estimate'}
+                        </p>
                         <p className="vc-quote-copy">
-                            Enter your street address and city and we will
-                            calculate the delivery fee and ETA.
+                            {isPickup
+                                ? 'Choose pickup from the store to continue. No delivery fee applies.'
+                                : 'Enter your street address and city and we will calculate the delivery fee and ETA.'}
                         </p>
                     </div>
                 </>
@@ -399,9 +695,15 @@ export default function Checkout({
                         <Spinner />
                     </span>
                     <div>
-                        <p className="vc-quote-title">Calculating delivery…</p>
+                        <p className="vc-quote-title">
+                            {isPickup
+                                ? 'Preparing pickup option…'
+                                : 'Calculating delivery…'}
+                        </p>
                         <p className="vc-quote-copy">
-                            Checking fee and ETA for this address.
+                            {isPickup
+                                ? 'Checking store pickup availability.'
+                                : 'Checking fee and ETA for this address.'}
                         </p>
                     </div>
                 </>
@@ -410,11 +712,17 @@ export default function Checkout({
             {quoteState.status === 'ready' && quoteState.quote && (
                 <>
                     <span className="vc-quote-icon" aria-hidden="true">
-                        <Truck className="size-4" />
+                        {isPickup ? (
+                            <Store className="size-4" />
+                        ) : (
+                            <Truck className="size-4" />
+                        )}
                     </span>
                     <div className="vc-quote-body">
                         <div className="vc-quote-row">
-                            <p className="vc-quote-title">Delivery</p>
+                            <p className="vc-quote-title">
+                                {isPickup ? 'Pickup from store' : 'Delivery'}
+                            </p>
                             <strong className="vc-quote-fee">
                                 {quoteState.quote.fee_label}
                             </strong>
@@ -426,8 +734,10 @@ export default function Checkout({
                         </p>
                         <p className="vc-quote-expiry">
                             {secondsLeft !== null
-                                ? `Quote valid for ${formatCountdown(secondsLeft)}`
-                                : 'Quote valid shortly'}
+                                ? `${isPickup ? 'Option held for' : 'Quote valid for'} ${formatCountdown(secondsLeft)}`
+                                : isPickup
+                                  ? 'Pickup ready shortly'
+                                  : 'Quote valid shortly'}
                             <button
                                 type="button"
                                 className="vc-quote-refresh"
@@ -447,14 +757,23 @@ export default function Checkout({
             {quoteState.status === 'error' && (
                 <>
                     <span className="vc-quote-icon" aria-hidden="true">
-                        <Truck className="size-4" />
+                        {isPickup ? (
+                            <Store className="size-4" />
+                        ) : (
+                            <Truck className="size-4" />
+                        )}
                     </span>
                     <div className="vc-quote-body">
                         <p className="vc-quote-title">
-                            Delivery estimate unavailable
+                            {isPickup
+                                ? 'Pickup option unavailable'
+                                : 'Delivery estimate unavailable'}
                         </p>
                         <p className="vc-quote-copy" role="alert">
-                            {quoteState.error ?? QUOTE_FALLBACK_ERROR}
+                            {quoteState.error ??
+                                (isPickup
+                                    ? 'We could not prepare pickup right now. Please try again.'
+                                    : QUOTE_FALLBACK_ERROR)}
                         </p>
                         <button
                             type="button"
@@ -512,15 +831,23 @@ export default function Checkout({
                     <dd>{totals?.subtotal_label ?? cart.subtotal_label}</dd>
                 </div>
                 <div>
-                    <dt>Delivery</dt>
+                    <dt>{isPickup ? 'Pickup' : 'Delivery'}</dt>
                     <dd>
                         {totals ? (
-                            totals.delivery_fee_label
+                            isPickup ? (
+                                'Free'
+                            ) : (
+                                totals.delivery_fee_label
+                            )
                         ) : (
                             <span className="vc-pending">
                                 {quoteState.status === 'loading'
-                                    ? 'Calculating…'
-                                    : 'Pending quote'}
+                                    ? isPickup
+                                        ? 'Preparing…'
+                                        : 'Calculating…'
+                                    : isPickup
+                                      ? 'Preparing pickup'
+                                      : 'Pending quote'}
                             </span>
                         )}
                     </dd>
@@ -556,8 +883,9 @@ export default function Checkout({
 
             <p className="vc-checkout-reserve">
                 <ShieldCheck aria-hidden="true" className="size-4" />
-                Items are reserved for {reservation_minutes} minutes once you
-                place your order. Stock and prices are confirmed at that moment.
+                {isCod
+                    ? 'Stock and prices are confirmed as soon as you place this order. Pay cash when you receive or collect it.'
+                    : `Items are reserved for ${reservation_minutes} minutes once you place your order. Stock and prices are confirmed at that moment.`}
             </p>
 
             <button
@@ -578,10 +906,16 @@ export default function Checkout({
             {!quoteReady && !form.processing && (
                 <p className="vc-checkout-hint" role="status">
                     {quoteState.status === 'loading'
-                        ? 'Waiting for your delivery estimate…'
+                        ? isPickup
+                            ? 'Preparing the pickup option…'
+                            : 'Waiting for your delivery estimate…'
                         : quoteState.status === 'error'
-                          ? 'Refresh the delivery estimate to place your order.'
-                          : 'Add your address for a delivery estimate to place your order.'}
+                          ? isPickup
+                              ? 'Refresh the pickup option to place your order.'
+                              : 'Refresh the delivery estimate to place your order.'
+                          : isPickup
+                            ? 'Preparing the pickup option…'
+                            : 'Add your address for a delivery estimate to place your order.'}
                 </p>
             )}
             {submitted && Object.keys(form.errors).length > 0 && (
@@ -595,12 +929,28 @@ export default function Checkout({
                 </p>
             )}
             <p className="vc-checkout-note">
-                After you place your order you’ll head to a secure hosted
-                checkout to pay. We email your confirmation and payment link to{' '}
-                <strong>
-                    {form.data.customer_email || 'your email address'}
-                </strong>
-                .
+                {isCod ? (
+                    <>
+                        Your order is confirmed immediately — pay cash on{' '}
+                        {isPickup ? 'collection' : 'delivery'}. We email your
+                        confirmation to{' '}
+                        <strong>
+                            {form.data.customer_email || 'your email address'}
+                        </strong>
+                        .
+                    </>
+                ) : (
+                    <>
+                        After you place your order you’ll head to a secure{' '}
+                        {payment_options.provider} page to pay with{' '}
+                        {paymentMethod === 'mpesa' ? 'M-Pesa' : 'card'}. We
+                        email your confirmation and payment link to{' '}
+                        <strong>
+                            {form.data.customer_email || 'your email address'}
+                        </strong>
+                        .
+                    </>
+                )}
             </p>
         </>
     );
@@ -620,8 +970,8 @@ export default function Checkout({
                             <p className="vc-mono">Checkout</p>
                             <h1>Checkout</h1>
                             <p className="vc-cart-head-sub">
-                                Contact, delivery address and a live delivery
-                                estimate. Takes about a minute.
+                                Contact, delivery or store pickup and a live
+                                delivery estimate. Takes about a minute.
                             </p>
                         </div>
                         <Link href="/cart" className="vc-checkout-back">
@@ -665,7 +1015,7 @@ export default function Checkout({
                                     </legend>
                                     <p className="vc-checkout-card-copy">
                                         We use these to confirm your order and
-                                        arrange delivery.
+                                        arrange delivery or store pickup.
                                     </p>
                                     <div className="vc-checkout-grid">
                                         <Field
@@ -756,163 +1106,574 @@ export default function Checkout({
                                         <span className="vc-checkout-step">
                                             02
                                         </span>
-                                        Delivery address
+                                        Delivery or pickup
                                     </legend>
                                     <p className="vc-checkout-card-copy">
-                                        <MapPin
-                                            aria-hidden="true"
-                                            className="size-4"
-                                        />
-                                        As soon as the street and city are
-                                        filled in we fetch a delivery fee and
-                                        ETA.
+                                        Get it delivered to your door or collect
+                                        it yourself from our store — no delivery
+                                        fee for pickup.
                                     </p>
-                                    <div className="vc-checkout-grid">
-                                        <Field
-                                            label="Street address"
-                                            htmlFor="address_line1"
-                                            required
-                                            error={fieldError('address_line1')}
-                                            className="vc-checkout-span-2"
+                                    <div
+                                        className="vc-delivery-options"
+                                        role="radiogroup"
+                                        aria-label="Delivery method"
+                                    >
+                                        <button
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={!isPickup}
+                                            aria-disabled={!deliveryEnabled}
+                                            disabled={!deliveryEnabled}
+                                            className={`vc-delivery-option${!isPickup ? 'is-selected' : ''}${!deliveryEnabled ? ' is-disabled' : ''}`}
+                                            onClick={() =>
+                                                setDeliveryMethod('delivery')
+                                            }
                                         >
-                                            <Input
-                                                id="address_line1"
-                                                name="address_line1"
-                                                autoComplete="address-line1"
-                                                placeholder="Street, building, house or apartment number"
-                                                value={form.data.address_line1}
-                                                onChange={(event) =>
-                                                    form.setData(
-                                                        'address_line1',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                                aria-invalid={
-                                                    fieldError('address_line1')
-                                                        ? true
-                                                        : undefined
-                                                }
-                                            />
-                                        </Field>
-                                        <Field
-                                            label="Apartment, suite or landmark"
-                                            htmlFor="address_line2"
-                                            optional
-                                            error={fieldError('address_line2')}
-                                            className="vc-checkout-span-2"
+                                            <span
+                                                className="vc-delivery-option-icon"
+                                                aria-hidden="true"
+                                            >
+                                                <Truck className="size-5" />
+                                            </span>
+                                            <span className="vc-delivery-option-body">
+                                                <strong>Deliver to me</strong>
+                                                <small>
+                                                    {deliveryEnabled
+                                                        ? `${delivery_options.provider_label} — fee and ETA for your address at checkout.`
+                                                        : 'Delivery is temporarily unavailable — please pick up from the store.'}
+                                                </small>
+                                            </span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={isPickup}
+                                            className={`vc-delivery-option${isPickup ? 'is-selected' : ''}`}
+                                            onClick={() =>
+                                                setDeliveryMethod('pickup')
+                                            }
                                         >
-                                            <Input
-                                                id="address_line2"
-                                                name="address_line2"
-                                                autoComplete="address-line2"
-                                                value={form.data.address_line2}
-                                                onChange={(event) =>
-                                                    form.setData(
-                                                        'address_line2',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                                aria-invalid={
-                                                    fieldError('address_line2')
-                                                        ? true
-                                                        : undefined
-                                                }
-                                            />
-                                        </Field>
-                                        <Field
-                                            label="Area or estate"
-                                            htmlFor="area"
-                                            optional
-                                            error={fieldError('area')}
-                                        >
-                                            <Input
-                                                id="area"
-                                                name="area"
-                                                placeholder="e.g. Westlands"
-                                                value={form.data.area}
-                                                onChange={(event) =>
-                                                    form.setData(
-                                                        'area',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                                aria-invalid={
-                                                    fieldError('area')
-                                                        ? true
-                                                        : undefined
-                                                }
-                                            />
-                                        </Field>
-                                        <Field
-                                            label="City"
-                                            htmlFor="city"
-                                            required
-                                            error={fieldError('city')}
-                                        >
-                                            <Input
-                                                id="city"
-                                                name="city"
-                                                autoComplete="address-level2"
-                                                value={form.data.city}
-                                                onChange={(event) =>
-                                                    form.setData(
-                                                        'city',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                                aria-invalid={
-                                                    fieldError('city')
-                                                        ? true
-                                                        : undefined
-                                                }
-                                            />
-                                        </Field>
-                                        <Field
-                                            label="Postal code"
-                                            htmlFor="postal_code"
-                                            optional
-                                            error={fieldError('postal_code')}
-                                            hint="5 digits if you know it, e.g. 00100."
-                                            className="vc-checkout-span-2"
-                                        >
-                                            <Input
-                                                id="postal_code"
-                                                name="postal_code"
-                                                inputMode="numeric"
-                                                autoComplete="postal-code"
-                                                maxLength={5}
-                                                value={form.data.postal_code}
-                                                onChange={(event) =>
-                                                    form.setData(
-                                                        'postal_code',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                                aria-invalid={
-                                                    fieldError('postal_code')
-                                                        ? true
-                                                        : undefined
-                                                }
-                                            />
-                                        </Field>
+                                            <span
+                                                className="vc-delivery-option-icon"
+                                                aria-hidden="true"
+                                            >
+                                                <Store className="size-5" />
+                                            </span>
+                                            <span className="vc-delivery-option-body">
+                                                <strong>
+                                                    Pick up from the store
+                                                </strong>
+                                                <small>
+                                                    Collect in person — free, no
+                                                    delivery fee.
+                                                </small>
+                                            </span>
+                                        </button>
                                     </div>
+
+                                    {isPickup && (
+                                        <div className="vc-pickup-details">
+                                            <p className="vc-pickup-details-title">
+                                                <Store
+                                                    aria-hidden="true"
+                                                    className="size-4"
+                                                />
+                                                Collect from{' '}
+                                                {delivery_options.pickup.name}
+                                            </p>
+                                            <p className="vc-pickup-details-address">
+                                                {
+                                                    delivery_options.pickup
+                                                        .address
+                                                }
+                                                {delivery_options.pickup.city
+                                                    ? `, ${delivery_options.pickup.city}`
+                                                    : ''}
+                                            </p>
+                                            {delivery_options.pickup.phone && (
+                                                <p className="vc-pickup-details-meta">
+                                                    Phone:{' '}
+                                                    {
+                                                        delivery_options.pickup
+                                                            .phone
+                                                    }
+                                                </p>
+                                            )}
+                                            <p className="vc-pickup-details-copy">
+                                                Pay online, or choose cash on
+                                                collection below, then show your
+                                                order confirmation at the store.
+                                                We’ll email you when your order
+                                                is ready for collection.
+                                            </p>
+                                        </div>
+                                    )}
 
                                     <div className="vc-checkout-mobile-quote">
                                         {quoteBlock}
                                     </div>
                                 </fieldset>
 
+                                {!isPickup && (
+                                    <fieldset className="vc-checkout-card">
+                                        <legend>
+                                            <span className="vc-checkout-step">
+                                                03
+                                            </span>
+                                            Delivery address
+                                        </legend>
+                                        <p className="vc-checkout-card-copy">
+                                            <MapPin
+                                                aria-hidden="true"
+                                                className="size-4"
+                                            />
+                                            Search for your street or drop a
+                                            pin on the map — we use it to
+                                            calculate the delivery fee and ETA.
+                                        </p>
+                                        <div className="vc-address-search">
+                                            <label
+                                                htmlFor="address_search"
+                                                className="vc-address-search-label"
+                                            >
+                                                Find your address
+                                            </label>
+                                            <div className="vc-address-search-row">
+                                                <div className="vc-address-search-input">
+                                                    <Search
+                                                        aria-hidden="true"
+                                                        className="size-4"
+                                                    />
+                                                    <Input
+                                                        id="address_search"
+                                                        name="address_search"
+                                                        autoComplete="off"
+                                                        placeholder="Search for a street, estate or landmark, e.g. Westlands"
+                                                        value={addressSearch}
+                                                        onChange={(event) => {
+                                                            setAddressSearch(
+                                                                event.target
+                                                                    .value,
+                                                            );
+                                                            setSearchOpen(true);
+                                                        }}
+                                                        onFocus={() =>
+                                                            setSearchOpen(true)
+                                                        }
+                                                        onKeyDown={(event) => {
+                                                            if (
+                                                                event.key ===
+                                                                'Enter'
+                                                            ) {
+                                                                event.preventDefault();
+                                                            }
+                                                        }}
+                                                    />
+                                                    {searching && (
+                                                        <Spinner />
+                                                    )}
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    className="vc-map-locate"
+                                                    onClick={useMyLocation}
+                                                    disabled={geoLoading}
+                                                >
+                                                    <LocateFixed
+                                                        aria-hidden="true"
+                                                        className="size-4"
+                                                    />
+                                                    {geoLoading
+                                                        ? 'Locating…'
+                                                        : 'Use my location'}
+                                                </button>
+                                            </div>
+                                            {searchOpen &&
+                                                suggestions.length > 0 && (
+                                                    <ul
+                                                        className="vc-address-suggestions"
+                                                        role="listbox"
+                                                        aria-label="Address suggestions"
+                                                    >
+                                                        {suggestions.map(
+                                                            (
+                                                                suggestion,
+                                                                index,
+                                                            ) => (
+                                                                <li
+                                                                    key={`${suggestion.label}-${index}`}
+                                                                >
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            applyPlace(
+                                                                                suggestion,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <MapPin
+                                                                            aria-hidden="true"
+                                                                            className="size-4"
+                                                                        />
+                                                                        <span>
+                                                                            <strong>
+                                                                                {
+                                                                                    suggestion.line1
+                                                                                }
+                                                                            </strong>
+                                                                            <small>
+                                                                                {
+                                                                                    suggestion.label
+                                                                                }
+                                                                            </small>
+                                                                        </span>
+                                                                    </button>
+                                                                </li>
+                                                            ),
+                                                        )}
+                                                    </ul>
+                                                )}
+                                            {geoError && (
+                                                <p
+                                                    className="vc-checkout-hint is-error"
+                                                    role="alert"
+                                                >
+                                                    {geoError}
+                                                </p>
+                                            )}
+                                        </div>
+                                        <div className="vc-checkout-grid">
+                                            <Field
+                                                label="Street address"
+                                                htmlFor="address_line1"
+                                                required
+                                                error={fieldError(
+                                                    'address_line1',
+                                                )}
+                                                className="vc-checkout-span-2"
+                                            >
+                                                <Input
+                                                    id="address_line1"
+                                                    name="address_line1"
+                                                    autoComplete="address-line1"
+                                                    placeholder="Street, building, house or apartment number"
+                                                    value={
+                                                        form.data.address_line1
+                                                    }
+                                                    onChange={(event) =>
+                                                        form.setData(
+                                                            'address_line1',
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                    aria-invalid={
+                                                        fieldError(
+                                                            'address_line1',
+                                                        )
+                                                            ? true
+                                                            : undefined
+                                                    }
+                                                />
+                                            </Field>
+                                            <Field
+                                                label="Apartment, suite or landmark"
+                                                htmlFor="address_line2"
+                                                optional
+                                                error={fieldError(
+                                                    'address_line2',
+                                                )}
+                                                className="vc-checkout-span-2"
+                                            >
+                                                <Input
+                                                    id="address_line2"
+                                                    name="address_line2"
+                                                    autoComplete="address-line2"
+                                                    value={
+                                                        form.data.address_line2
+                                                    }
+                                                    onChange={(event) =>
+                                                        form.setData(
+                                                            'address_line2',
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                    aria-invalid={
+                                                        fieldError(
+                                                            'address_line2',
+                                                        )
+                                                            ? true
+                                                            : undefined
+                                                    }
+                                                />
+                                            </Field>
+                                            <Field
+                                                label="Area or estate"
+                                                htmlFor="area"
+                                                optional
+                                                error={fieldError('area')}
+                                            >
+                                                <Input
+                                                    id="area"
+                                                    name="area"
+                                                    placeholder="e.g. Westlands"
+                                                    value={form.data.area}
+                                                    onChange={(event) =>
+                                                        form.setData(
+                                                            'area',
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                    aria-invalid={
+                                                        fieldError('area')
+                                                            ? true
+                                                            : undefined
+                                                    }
+                                                />
+                                            </Field>
+                                            <Field
+                                                label="City"
+                                                htmlFor="city"
+                                                required
+                                                error={fieldError('city')}
+                                            >
+                                                <Input
+                                                    id="city"
+                                                    name="city"
+                                                    autoComplete="address-level2"
+                                                    value={form.data.city}
+                                                    onChange={(event) =>
+                                                        form.setData(
+                                                            'city',
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                    aria-invalid={
+                                                        fieldError('city')
+                                                            ? true
+                                                            : undefined
+                                                    }
+                                                />
+                                            </Field>
+                                            <Field
+                                                label="Postal code"
+                                                htmlFor="postal_code"
+                                                optional
+                                                error={fieldError(
+                                                    'postal_code',
+                                                )}
+                                                hint="5 digits if you know it, e.g. 00100."
+                                                className="vc-checkout-span-2"
+                                            >
+                                                <Input
+                                                    id="postal_code"
+                                                    name="postal_code"
+                                                    inputMode="numeric"
+                                                    autoComplete="postal-code"
+                                                    maxLength={5}
+                                                    value={
+                                                        form.data.postal_code
+                                                    }
+                                                    onChange={(event) =>
+                                                        form.setData(
+                                                            'postal_code',
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                    aria-invalid={
+                                                        fieldError(
+                                                            'postal_code',
+                                                        )
+                                                            ? true
+                                                            : undefined
+                                                    }
+                                                />
+                                            </Field>
+                                        </div>
+                                        <LocationPicker
+                                            latitude={
+                                                form.data.latitude !== ''
+                                                    ? Number(form.data.latitude)
+                                                    : null
+                                            }
+                                            longitude={
+                                                form.data.longitude !== ''
+                                                    ? Number(form.data.longitude)
+                                                    : null
+                                            }
+                                            pickupLatitude={
+                                                delivery_options
+                                                    .pickup_coordinates.latitude
+                                            }
+                                            pickupLongitude={
+                                                delivery_options
+                                                    .pickup_coordinates.longitude
+                                            }
+                                            onPick={pickOnMap}
+                                        />
+                                        {form.data.latitude !== '' &&
+                                            form.data.longitude !== '' && (
+                                                <p className="vc-map-coords">
+                                                    <Check
+                                                        aria-hidden="true"
+                                                        className="size-3.5"
+                                                    />
+                                                    Location pinned at{' '}
+                                                    {Number(
+                                                        form.data.latitude,
+                                                    ).toFixed(5)}
+                                                    ,{' '}
+                                                    {Number(
+                                                        form.data.longitude,
+                                                    ).toFixed(5)}
+                                                </p>
+                                            )}
+                                        {(fieldError('latitude') ||
+                                            fieldError('longitude')) && (
+                                            <p
+                                                className="vc-checkout-hint is-error"
+                                                role="alert"
+                                            >
+                                                {fieldError('latitude') ??
+                                                    fieldError('longitude')}
+                                            </p>
+                                        )}
+                                    </fieldset>
+                                )}
+
                                 <fieldset className="vc-checkout-card">
                                     <legend>
                                         <span className="vc-checkout-step">
-                                            03
+                                            04
                                         </span>
-                                        Delivery notes
+                                        Payment method
                                     </legend>
                                     <p className="vc-checkout-card-copy">
-                                        Optional — anything the rider should
-                                        know, like a gate colour or best time to
-                                        call.
+                                        Choose how you want to pay. Online
+                                        payments are secured by{' '}
+                                        {payment_options.provider}.
+                                    </p>
+                                    <div
+                                        className="vc-payment-options"
+                                        role="radiogroup"
+                                        aria-label="Payment method"
+                                    >
+                                        {payment_options.methods.map(
+                                            (method) => {
+                                                const online =
+                                                    method.value === 'mpesa' ||
+                                                    method.value === 'card';
+                                                const disabled =
+                                                    method.value === 'cod'
+                                                        ? !payment_options.cod_enabled
+                                                        : !payment_options.online_available;
+                                                const selected =
+                                                    paymentMethod ===
+                                                    method.value;
+                                                const Icon =
+                                                    method.value === 'mpesa'
+                                                        ? Smartphone
+                                                        : method.value ===
+                                                            'card'
+                                                          ? CreditCard
+                                                          : Banknote;
+
+                                                return (
+                                                    <button
+                                                        key={method.value}
+                                                        type="button"
+                                                        role="radio"
+                                                        aria-checked={selected}
+                                                        disabled={disabled}
+                                                        className={`vc-payment-option${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}`}
+                                                        onClick={() => {
+                                                            if (!disabled) {
+                                                                form.setData(
+                                                                    'payment_method',
+                                                                    method.value,
+                                                                );
+                                                            }
+                                                        }}
+                                                    >
+                                                        <span
+                                                            className="vc-payment-option-icon"
+                                                            aria-hidden="true"
+                                                        >
+                                                            <Icon className="size-5" />
+                                                        </span>
+                                                        <span className="vc-payment-option-body">
+                                                            <strong>
+                                                                {method.label}
+                                                            </strong>
+                                                            <small>
+                                                                {disabled
+                                                                    ? online
+                                                                        ? 'Online payments are unavailable right now.'
+                                                                        : 'Cash on delivery is not available right now.'
+                                                                    : method.description}
+                                                            </small>
+                                                        </span>
+                                                        <span
+                                                            className="vc-payment-option-check"
+                                                            aria-hidden="true"
+                                                        >
+                                                            {selected && (
+                                                                <Check className="size-4" />
+                                                            )}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            },
+                                        )}
+                                    </div>
+                                    {form.errors.payment_method && (
+                                        <p
+                                            className="vc-checkout-hint is-error"
+                                            role="alert"
+                                        >
+                                            {form.errors.payment_method}
+                                        </p>
+                                    )}
+                                    {isCod && (
+                                        <Alert
+                                            variant="info"
+                                            title="Pay cash on delivery or collection"
+                                            className="mt-1"
+                                        >
+                                            {
+                                                payment_options.cod_instructions
+                                            }
+                                        </Alert>
+                                    )}
+                                    {!isCod && (
+                                        <p className="vc-payment-secure">
+                                            <ShieldCheck
+                                                aria-hidden="true"
+                                                className="size-4"
+                                            />
+                                            You’ll be taken to a secure{' '}
+                                            {payment_options.provider} page to
+                                            complete this{' '}
+                                            {paymentMethod === 'mpesa'
+                                                ? 'M-Pesa'
+                                                : 'card'}{' '}
+                                            payment after placing your order.
+                                        </p>
+                                    )}
+                                </fieldset>
+
+                                <fieldset className="vc-checkout-card">
+                                    <legend>
+                                        <span className="vc-checkout-step">
+                                            05
+                                        </span>
+                                        {isPickup
+                                            ? 'Order notes'
+                                            : 'Delivery notes'}
+                                    </legend>
+                                    <p className="vc-checkout-card-copy">
+                                        {isPickup
+                                            ? 'Optional — anything we should know before you collect your order.'
+                                            : 'Optional — anything the rider should know, like a gate colour or best time to call.'}
                                     </p>
                                     <Field
                                         htmlFor="delivery_notes"
@@ -923,7 +1684,11 @@ export default function Checkout({
                                             name="delivery_notes"
                                             rows={3}
                                             maxLength={1000}
-                                            placeholder="e.g. Call on arrival, black gate next to the pharmacy"
+                                            placeholder={
+                                                isPickup
+                                                    ? 'e.g. I will collect around 5pm'
+                                                    : 'e.g. Call on arrival, black gate next to the pharmacy'
+                                            }
                                             value={form.data.delivery_notes}
                                             onChange={(event) =>
                                                 form.setData(
@@ -1036,13 +1801,19 @@ export default function Checkout({
                                 </dd>
                             </div>
                             <div>
-                                <dt>Delivery</dt>
+                                <dt>{isPickup ? 'Pickup' : 'Delivery'}</dt>
                                 <dd>
                                     {totals ? (
-                                        totals.delivery_fee_label
+                                        isPickup ? (
+                                            'Free'
+                                        ) : (
+                                            totals.delivery_fee_label
+                                        )
                                     ) : (
                                         <span className="vc-pending">
-                                            Pending quote
+                                            {isPickup
+                                                ? 'Preparing pickup'
+                                                : 'Pending quote'}
                                         </span>
                                     )}
                                 </dd>

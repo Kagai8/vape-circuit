@@ -7,12 +7,14 @@ use App\Mail\Payments\PaymentConfirmedMail;
 use App\Mail\Payments\PaymentReviewAlert;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\User;
 use App\Services\Payments\PaymentNotifier;
 use App\Services\Settings\StoreSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class PaymentEmailTest extends TestCase
@@ -308,5 +310,53 @@ class PaymentEmailTest extends TestCase
         Mail::assertNotQueued(PaymentConfirmedMail::class);
         Mail::assertNotQueued(AdminPaidOrderAlert::class);
         Mail::assertQueuedCount(1);
+    }
+
+    public function test_payment_alerts_fan_out_to_contact_and_administrators_without_duplicates(): void
+    {
+        app(StoreSettings::class)->set('contact.email', 'payments@vapecircuit.co.ke');
+        Role::findOrCreate('admin', 'web');
+        Role::findOrCreate('staff', 'web');
+
+        $contactAdmin = User::factory()->create(['email' => 'Payments@VapeCircuit.co.ke']);
+        $contactAdmin->assignRole('admin');
+
+        $opsAdmin = User::factory()->create(['email' => 'ops@vapecircuit.co.ke']);
+        $opsAdmin->assignRole('admin');
+
+        $staff = User::factory()->create(['email' => 'packer@vapecircuit.co.ke']);
+        $staff->assignRole('staff');
+
+        $order = $this->confirmedOrder();
+        $payment = $this->successfulPayment($order);
+        $notifier = app(PaymentNotifier::class);
+
+        $notifier->paymentConfirmed($order, $payment);
+
+        $paidRecipients = Mail::queued(AdminPaidOrderAlert::class)
+            ->flatMap(fn (AdminPaidOrderAlert $mail): array => array_column($mail->to, 'address'))
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame(['ops@vapecircuit.co.ke', 'payments@vapecircuit.co.ke'], $paidRecipients);
+        $this->assertNotContains($staff->email, $paidRecipients);
+        $this->assertCount(1, Mail::queued(PaymentConfirmedMail::class));
+        Mail::assertQueuedCount(3);
+
+        Mail::fake();
+
+        $notifier->paymentReview($order, $payment, 'Amount mismatch.');
+
+        $reviewRecipients = Mail::queued(PaymentReviewAlert::class)
+            ->flatMap(fn (PaymentReviewAlert $mail): array => array_column($mail->to, 'address'))
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame(['ops@vapecircuit.co.ke', 'payments@vapecircuit.co.ke'], $reviewRecipients);
+        Mail::assertNotQueued(AdminPaidOrderAlert::class);
+        Mail::assertNotQueued(PaymentConfirmedMail::class);
+        Mail::assertQueuedCount(2);
     }
 }

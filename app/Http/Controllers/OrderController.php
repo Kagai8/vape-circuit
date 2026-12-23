@@ -57,7 +57,7 @@ class OrderController extends Controller
 
         $payUrl = null;
 
-        if ($order->status === Order::STATUS_PENDING_PAYMENT && $paymentsEnabled && ! $order->reservationHasLapsed()) {
+        if ($order->status === Order::STATUS_PENDING_PAYMENT && $order->isOnlinePayment() && $paymentsEnabled && ! $order->reservationHasLapsed()) {
             $payUrl = $isOwner
                 ? route('orders.pay', ['order' => $order->order_number])
                 : URL::temporarySignedRoute(
@@ -68,10 +68,18 @@ class OrderController extends Controller
         }
 
         return Inertia::render('OrderConfirmation', [
+            'analytics' => [
+                'purchase' => $order->paymentConfirmed() ? $this->purchasePayload($order->loadMissing('items')) : null,
+            ],
             'order' => [
                 'order_number' => $order->order_number,
                 'status' => $order->status,
                 'status_label' => $order->statusLabel(),
+                'delivery_method' => $order->deliveryMethod(),
+                'is_pickup' => $order->isPickup(),
+                'payment_method' => $order->payment_method,
+                'payment_method_label' => $order->paymentMethodLabel(),
+                'is_cod' => $order->isCod(),
                 'placed_at' => $order->placed_at?->toIso8601String(),
                 'placed_at_label' => $order->placed_at
                     ?->timezone(config('app.timezone'))
@@ -107,6 +115,9 @@ class OrderController extends Controller
                     'provider_label' => $order->delivery_quote['provider_label'] ?? null,
                     'eta_label' => $order->delivery_quote['eta_label'] ?? null,
                     'quote_expires_at' => $order->delivery_quote_expires_at?->toIso8601String(),
+                    'pickup' => is_array($order->delivery_quote['pickup'] ?? null)
+                        ? $order->delivery_quote['pickup']
+                        : ($order->delivery_address['store'] ?? null),
                 ],
                 'stock_reserved_until' => $order->stock_reserved_until?->toIso8601String(),
                 'stock_reserved_until_label' => $order->stock_reserved_until
@@ -117,10 +128,13 @@ class OrderController extends Controller
                     'status_label' => $latestPayment?->statusLabel(),
                     'reference' => $latestPayment?->reference,
                     'method' => $latestPayment?->methodLabel(),
+                    'method_label' => $order->paymentMethodLabel(),
                     'provider' => $latestPayment?->provider,
-                    'provider_label' => $latestPayment
-                        ? $this->gateways->providerLabel($latestPayment->provider)
-                        : $this->gateways->providerLabel(),
+                    'provider_label' => $order->isCod()
+                        ? 'Pay on delivery'
+                        : ($latestPayment
+                            ? $this->gateways->providerLabel($latestPayment->provider)
+                            : $this->gateways->providerLabel()),
                     'gateway_response' => $latestPayment?->failure_reason
                         ?? $latestPayment?->review_reason
                         ?? $latestPayment?->gateway_response,
@@ -142,6 +156,26 @@ class OrderController extends Controller
         ]);
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function purchasePayload(Order $order): array
+    {
+        return [
+            'transaction_id' => $order->order_number,
+            'value' => (float) $order->total,
+            'shipping' => (float) $order->delivery_fee,
+            'currency' => strtoupper((string) ($order->currency ?: 'KES')),
+            'items' => $order->items->map(fn (OrderItem $item): array => [
+                'item_id' => (string) ($item->sku ?: $item->id),
+                'item_name' => (string) $item->product_name,
+                'item_variant' => $item->variant_name ? (string) $item->variant_name : null,
+                'price' => (float) $item->unit_price,
+                'quantity' => (int) $item->quantity,
+            ])->values()->all(),
+        ];
+    }
+
     private function paymentMessage(Order $order, ?Payment $payment, bool $paymentsEnabled, ?string $returnState): string
     {
         return match ($order->status) {
@@ -156,13 +190,25 @@ class OrderController extends Controller
             Order::STATUS_PAID => $payment !== null && $payment->paid_at !== null
                 ? 'Payment of '.Kes::format($payment->amount).' confirmed on '.$payment->paid_at->timezone(config('app.timezone'))->format('j M Y, g:ia').'. We are preparing your order.'
                 : 'Your payment is confirmed. We are preparing your order.',
-            Order::STATUS_PROCESSING => 'We are preparing your order for dispatch.',
-            Order::STATUS_DISPATCHED => $order->courier_name
-                ? 'Your order is on its way with '.$order->courier_name.'.'
-                : 'Your order is on its way.',
-            Order::STATUS_DELIVERED => $order->delivered_to
-                ? 'Delivered and signed for by '.$order->delivered_to.'.'
-                : 'Your order has been delivered.',
+            Order::STATUS_PROCESSING => $order->isCod()
+                ? ($order->isPickup()
+                    ? 'Your order is confirmed. Pay '.Kes::format($order->total).' in cash when you collect it at the store.'
+                    : 'Your order is confirmed. Pay '.Kes::format($order->total).' in cash when your order is delivered.')
+                : ($order->isPickup()
+                    ? 'We are preparing your order for pickup at the store.'
+                    : 'We are preparing your order for dispatch.'),
+            Order::STATUS_DISPATCHED => $order->isPickup()
+                ? 'Your order is ready for pickup at the store.'
+                : ($order->courier_name
+                    ? 'Your order is on its way with '.$order->courier_name.'.'
+                    : 'Your order is on its way.'),
+            Order::STATUS_DELIVERED => $order->isPickup()
+                ? ($order->delivered_to
+                    ? 'Collected by '.$order->delivered_to.'.'
+                    : 'Your order has been collected.')
+                : ($order->delivered_to
+                    ? 'Delivered and signed for by '.$order->delivered_to.'.'
+                    : 'Your order has been delivered.'),
             Order::STATUS_EXPIRED => 'The reservation window ended before payment was completed, so the held stock was released.',
             Order::STATUS_CANCELLED => 'This order was cancelled.',
             Order::STATUS_REFUNDED => $payment !== null && (float) $payment->refunded_amount > 0

@@ -13,23 +13,31 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import AdminLayout from '@/layouts/admin-layout';
-import { Link, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
     ArrowRight,
     Ban,
     CircleDollarSign,
     Clock3,
+    Copy,
     History,
+    Link2,
+    Mail,
     MapPin,
     MessageSquareText,
+    Printer,
     ReceiptText,
     RotateCcw,
+    Send,
+    Smartphone,
     Truck,
     UserRound,
+    Wallet,
     Webhook,
 } from 'lucide-react';
-import { useEffect, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { toast } from 'sonner';
 
 interface AdminOrderItem {
     id: number;
@@ -125,10 +133,26 @@ interface AdminOrderPickup {
     city?: string;
 }
 
+interface AdminOrderCommunication {
+    id: string;
+    channel: 'email' | 'sms' | string;
+    kind_label: string;
+    recipient: string | null;
+    subject: string | null;
+    body: string | null;
+    status: string;
+    status_label: string;
+    error: string | null;
+    created_at_label: string | null;
+    sent_at_label: string | null;
+}
+
 interface AdminOrderDetail {
     order_number: string;
     status: string;
     status_label: string;
+    delivery_method: string;
+    is_pickup: boolean;
     customer: {
         name: string;
         email: string;
@@ -169,6 +193,7 @@ interface AdminOrderDetail {
     webhooks: AdminOrderWebhook[];
     internal_notes: AdminOrderNote[];
     history: AdminOrderHistoryEntry[];
+    communications: AdminOrderCommunication[];
 }
 
 interface OrderShowProps {
@@ -181,6 +206,14 @@ interface OrderShowProps {
         can_refund: boolean;
         refundable_amount: number;
         refundable_amount_label: string;
+        packing_slip_url: string;
+        record_manual_payment_url: string;
+        can_record_manual_payment: boolean;
+        link_customer_url: string;
+        can_link_customer: boolean;
+        customer_url: string;
+        resend_receipt_url: string;
+        resend_status_url: string;
     };
 }
 
@@ -223,8 +256,27 @@ const webhookLabel: Record<string, string> = {
     failed: 'Failed',
 };
 
+const communicationBadge: Record<string, BadgeProps['variant']> = {
+    queued: 'brand',
+    sent: 'success',
+    delivered: 'success',
+    failed: 'danger',
+    partial: 'warning',
+};
+
 const selectClass =
     'h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink transition-colors focus-visible:border-electric-500 focus-visible:ring-4 focus-visible:ring-electric-500/12 focus-visible:outline-none';
+
+async function copyText(value: string, label: string) {
+    try {
+        await navigator.clipboard.writeText(value);
+        toast.success(`${label} copied.`);
+    } catch {
+        toast.error(
+            `Could not copy ${label.toLowerCase()} — select it manually.`,
+        );
+    }
+}
 
 function firstError(errors: Partial<Record<string, string>>): string | null {
     return Object.values(errors).find(Boolean) ?? null;
@@ -264,6 +316,14 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
         reference: '',
         note: '',
     });
+    const manualPaymentForm = useForm({
+        amount: order.total_label.replace(/[^0-9.]/g, ''),
+        method: 'cash',
+        reference: '',
+        note: '',
+    });
+    const linkCustomerForm = useForm({ email: order.customer.email });
+    const [resending, setResending] = useState<string | null>(null);
 
     const targetSignature = manualTargets
         .map((target) => target.value)
@@ -334,6 +394,37 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
     const cancelError = firstError(cancelForm.errors);
     const noteError = firstError(noteForm.errors);
     const refundError = firstError(refundForm.errors);
+    const manualPaymentError = firstError(manualPaymentForm.errors);
+    const linkCustomerError = firstError(linkCustomerForm.errors);
+
+    const submitManualPayment = (event: FormEvent) => {
+        event.preventDefault();
+        manualPaymentForm.post(actions.record_manual_payment_url, {
+            preserveScroll: true,
+            onSuccess: () => manualPaymentForm.reset('reference', 'note'),
+        });
+    };
+
+    const submitLinkCustomer = (event: FormEvent) => {
+        event.preventDefault();
+        linkCustomerForm.post(actions.link_customer_url, {
+            preserveScroll: true,
+        });
+    };
+
+    const resend = (kind: 'receipt' | 'status') => {
+        setResending(kind);
+        router.post(
+            kind === 'receipt'
+                ? actions.resend_receipt_url
+                : actions.resend_status_url,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setResending(null),
+            },
+        );
+    };
 
     const address = order.address ?? {};
     const pickup = order.delivery.pickup;
@@ -368,7 +459,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                 description={`Placed by ${order.customer.name} · ${order.customer.email} · ${order.customer.phone}`}
                 active="orders"
             >
-                <div className="grid gap-5">
+                <div className="grid grid-cols-1 gap-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <Link
                             href="/admin/orders"
@@ -378,6 +469,22 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                             All orders
                         </Link>
                         <div className="flex flex-wrap items-center gap-2">
+                            <Button asChild size="sm" variant="outline">
+                                <a
+                                    href={actions.packing_slip_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    <Printer aria-hidden="true" />
+                                    Packing slip
+                                </a>
+                            </Button>
+                            <Button asChild size="sm" variant="outline">
+                                <Link href={actions.customer_url}>
+                                    <UserRound aria-hidden="true" />
+                                    Customer
+                                </Link>
+                            </Button>
                             <Badge
                                 variant={orderBadge[order.status] ?? 'soft'}
                                 className="px-3 py-1 text-xs"
@@ -421,7 +528,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         </div>
                                     </div>
                                 </CardHeader>
-                                <CardContent className="grid gap-1 px-0 pb-0 sm:px-0">
+                                <CardContent className="grid grid-cols-1 gap-1 px-0 pb-0 sm:px-0">
                                     <ul className="divide-y divide-line">
                                         {order.items.map((item) => (
                                             <li
@@ -454,7 +561,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         ))}
                                     </ul>
 
-                                    <dl className="grid gap-2 border-t border-line bg-surface-subtle/60 px-5 py-4 text-sm sm:px-6">
+                                    <dl className="grid grid-cols-1 gap-2 border-t border-line bg-surface-subtle/60 px-5 py-4 text-sm sm:px-6">
                                         <div className="flex items-center justify-between gap-4">
                                             <dt className="text-muted">
                                                 Subtotal
@@ -465,7 +572,9 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         </div>
                                         <div className="flex items-center justify-between gap-4">
                                             <dt className="text-muted">
-                                                Delivery
+                                                {order.is_pickup
+                                                    ? 'Pickup'
+                                                    : 'Delivery'}
                                                 {order.delivery
                                                     .provider_label && (
                                                     <span className="ml-1.5 text-[12px]">
@@ -536,14 +645,14 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         )}
                                     </div>
                                 </CardHeader>
-                                <CardContent className="grid gap-4">
+                                <CardContent className="grid grid-cols-1 gap-4">
                                     {order.payments.length === 0 ? (
                                         <p className="rounded-xl border border-dashed border-line-strong bg-surface-subtle/60 px-4 py-5 text-center text-sm text-muted">
                                             No payment has been started for this
                                             order yet.
                                         </p>
                                     ) : (
-                                        <ul className="grid gap-3">
+                                        <ul className="grid grid-cols-1 gap-3">
                                             {order.payments.map((payment) => (
                                                 <li
                                                     key={payment.id}
@@ -576,7 +685,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                         </span>
                                                     </div>
 
-                                                    <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                                                    <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                                                         <MetaItem label="Provider">
                                                             {
                                                                 payment.provider_label
@@ -656,6 +765,147 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
 
                             <Card>
                                 <CardHeader>
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
+                                                <Mail
+                                                    aria-hidden="true"
+                                                    className="size-4.5"
+                                                />
+                                            </span>
+                                            <div>
+                                                <CardTitle className="text-base">
+                                                    Communication log
+                                                </CardTitle>
+                                                <CardDescription>
+                                                    Every email and SMS queued,
+                                                    sent or failed for this
+                                                    order.
+                                                </CardDescription>
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                            <Button
+                                                type="button"
+                                                size="xs"
+                                                variant="outline"
+                                                disabled={resending !== null}
+                                                onClick={() =>
+                                                    resend('receipt')
+                                                }
+                                            >
+                                                <Send aria-hidden="true" />
+                                                {resending === 'receipt'
+                                                    ? 'Queueing…'
+                                                    : 'Resend receipt'}
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="xs"
+                                                variant="outline"
+                                                disabled={resending !== null}
+                                                onClick={() => resend('status')}
+                                            >
+                                                <Send aria-hidden="true" />
+                                                {resending === 'status'
+                                                    ? 'Queueing…'
+                                                    : 'Resend status'}
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </CardHeader>
+                                <CardContent>
+                                    {order.communications.length === 0 ? (
+                                        <p className="rounded-xl border border-dashed border-line-strong bg-surface-subtle/60 px-4 py-5 text-center text-sm text-muted">
+                                            No emails or SMS have been recorded
+                                            for this order yet.
+                                        </p>
+                                    ) : (
+                                        <ul className="grid grid-cols-1 gap-3">
+                                            {order.communications.map(
+                                                (entry) => (
+                                                    <li
+                                                        key={entry.id}
+                                                        className="rounded-xl border border-line bg-surface px-4 py-3.5"
+                                                    >
+                                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                                            <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                                                <Badge
+                                                                    variant={
+                                                                        entry.channel ===
+                                                                        'sms'
+                                                                            ? 'navy'
+                                                                            : 'brand'
+                                                                    }
+                                                                >
+                                                                    {entry.channel ===
+                                                                    'sms' ? (
+                                                                        <Smartphone aria-hidden="true" />
+                                                                    ) : (
+                                                                        <Mail aria-hidden="true" />
+                                                                    )}
+                                                                    {entry.channel ===
+                                                                    'sms'
+                                                                        ? 'SMS'
+                                                                        : 'Email'}
+                                                                </Badge>
+                                                                <span className="text-sm font-semibold text-ink">
+                                                                    {
+                                                                        entry.kind_label
+                                                                    }
+                                                                </span>
+                                                            </div>
+                                                            <Badge
+                                                                variant={
+                                                                    communicationBadge[
+                                                                        entry
+                                                                            .status
+                                                                    ] ?? 'soft'
+                                                                }
+                                                            >
+                                                                {
+                                                                    entry.status_label
+                                                                }
+                                                            </Badge>
+                                                        </div>
+                                                        <p className="mt-2 text-[12.5px] text-muted">
+                                                            To{' '}
+                                                            <span className="font-mono break-all text-ink-soft">
+                                                                {entry.recipient ??
+                                                                    '—'}
+                                                            </span>
+                                                            {entry.subject
+                                                                ? ` · ${entry.subject}`
+                                                                : ''}
+                                                        </p>
+                                                        {entry.body && (
+                                                            <p className="mt-2 rounded-lg border border-line bg-surface-subtle/60 px-3 py-2 text-[12.5px] leading-relaxed whitespace-pre-line text-ink-soft">
+                                                                {entry.body}
+                                                            </p>
+                                                        )}
+                                                        {entry.error && (
+                                                            <p className="mt-2 rounded-lg border border-danger-100 bg-danger-50 px-3 py-2 text-[12.5px] leading-relaxed text-danger-700">
+                                                                {entry.error}
+                                                            </p>
+                                                        )}
+                                                        <p className="mt-2 font-mono text-[11px] text-muted">
+                                                            Queued{' '}
+                                                            {entry.created_at_label ??
+                                                                '—'}
+                                                            {entry.sent_at_label
+                                                                ? ` · Sent ${entry.sent_at_label}`
+                                                                : ''}
+                                                        </p>
+                                                    </li>
+                                                ),
+                                            )}
+                                        </ul>
+                                    )}
+                                </CardContent>
+                            </Card>
+
+                            <Card>
+                                <CardHeader>
                                     <div className="flex items-center gap-2.5">
                                         <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
                                             <Webhook
@@ -681,7 +931,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                             for this order.
                                         </p>
                                     ) : (
-                                        <ul className="grid gap-3">
+                                        <ul className="grid grid-cols-1 gap-3">
                                             {order.webhooks.map((event) => (
                                                 <li
                                                     key={event.id}
@@ -714,12 +964,10 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                             }
                                                         </span>
                                                     </div>
-                                                    <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                                                    <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                                                         <MetaItem label="Event ID">
                                                             <span className="font-mono text-[12px] break-all">
-                                                                {
-                                                                    event.event_id
-                                                                }
+                                                                {event.event_id}
                                                             </span>
                                                         </MetaItem>
                                                         <MetaItem label="Reference">
@@ -770,10 +1018,10 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         </div>
                                     </div>
                                 </CardHeader>
-                                <CardContent className="grid gap-4">
+                                <CardContent className="grid grid-cols-1 gap-4">
                                     <form
                                         onSubmit={submitNote}
-                                        className="grid gap-2.5"
+                                        className="grid grid-cols-1 gap-2.5"
                                     >
                                         <Label htmlFor="internal-note">
                                             Add a note
@@ -820,7 +1068,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                             No internal notes yet.
                                         </p>
                                     ) : (
-                                        <ul className="grid gap-2.5">
+                                        <ul className="grid grid-cols-1 gap-2.5">
                                             {order.internal_notes.map(
                                                 (note) => (
                                                     <li
@@ -872,7 +1120,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                             yet.
                                         </p>
                                     ) : (
-                                        <ol className="relative grid gap-4 border-l border-line pl-5">
+                                        <ol className="relative grid grid-cols-1 gap-4 border-l border-line pl-5">
                                             {order.history.map((entry) => (
                                                 <li
                                                     key={entry.id}
@@ -943,8 +1191,8 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         refund records.
                                     </CardDescription>
                                 </CardHeader>
-                                <CardContent className="grid gap-6">
-                                    <section className="grid gap-3">
+                                <CardContent className="grid grid-cols-1 gap-6">
+                                    <section className="grid grid-cols-1 gap-3">
                                         <div>
                                             <h3 className="text-sm font-semibold text-ink">
                                                 Update status
@@ -962,9 +1210,9 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         ) : (
                                             <form
                                                 onSubmit={submitStatus}
-                                                className="grid gap-3"
+                                                className="grid grid-cols-1 gap-3"
                                             >
-                                                <div className="grid gap-1.5">
+                                                <div className="grid grid-cols-1 gap-1.5">
                                                     <Label htmlFor="status-target">
                                                         New status
                                                     </Label>
@@ -1014,15 +1262,15 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
 
                                                 {selectedTarget ===
                                                     'dispatched' && (
-                                                    <div className="grid gap-3 rounded-xl border border-line bg-surface-subtle/60 p-3">
+                                                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface-subtle/60 p-3">
                                                         <p className="text-[12px] leading-relaxed text-muted">
                                                             Courier details are
                                                             included in the
                                                             dispatch email and
-                                                            the customer’s
-                                                            order page.
+                                                            the customer’s order
+                                                            page.
                                                         </p>
-                                                        <div className="grid gap-1.5">
+                                                        <div className="grid grid-cols-1 gap-1.5">
                                                             <Label htmlFor="courier-name">
                                                                 Courier name
                                                                 (optional)
@@ -1058,7 +1306,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                                 </p>
                                                             )}
                                                         </div>
-                                                        <div className="grid gap-1.5">
+                                                        <div className="grid grid-cols-1 gap-1.5">
                                                             <Label htmlFor="tracking-reference">
                                                                 Tracking
                                                                 reference
@@ -1100,7 +1348,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
 
                                                 {selectedTarget ===
                                                     'delivered' && (
-                                                    <div className="grid gap-1.5">
+                                                    <div className="grid grid-cols-1 gap-1.5">
                                                         <Label htmlFor="delivered-to">
                                                             Received by
                                                             (optional)
@@ -1161,7 +1409,8 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                             />
                                                             <span className="min-w-0">
                                                                 <span className="block text-[13px] font-semibold text-ink">
-                                                                    Restock items
+                                                                    Restock
+                                                                    items
                                                                 </span>
                                                                 <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
                                                                     Return all
@@ -1182,15 +1431,16 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                 {selectedTarget ===
                                                     'cancelled' &&
                                                     !actions.restock_choice_required && (
-                                                    <p className="rounded-xl border border-line bg-surface-subtle/60 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
-                                                        Reserved stock is
-                                                        restored automatically
-                                                        when cancelling an
-                                                        unpaid order.
-                                                    </p>
-                                                )}
+                                                        <p className="rounded-xl border border-line bg-surface-subtle/60 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+                                                            Reserved stock is
+                                                            restored
+                                                            automatically when
+                                                            cancelling an unpaid
+                                                            order.
+                                                        </p>
+                                                    )}
 
-                                                <div className="grid gap-1.5">
+                                                <div className="grid grid-cols-1 gap-1.5">
                                                     <Label htmlFor="status-note">
                                                         Note (optional)
                                                     </Label>
@@ -1237,7 +1487,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                     )}
 
                                     {actions.can_cancel && (
-                                        <section className="grid gap-3">
+                                        <section className="grid grid-cols-1 gap-3">
                                             <div>
                                                 <h3 className="text-sm font-semibold text-ink">
                                                     Cancel order
@@ -1254,17 +1504,16 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                     title="Captured payment"
                                                 >
                                                     Cancelling does not return
-                                                    the money. Record the
-                                                    refund after sending it
-                                                    back from your payment
-                                                    provider.
+                                                    the money. Record the refund
+                                                    after sending it back from
+                                                    your payment provider.
                                                 </Alert>
                                             )}
                                             <form
                                                 onSubmit={submitCancel}
-                                                className="grid gap-3"
+                                                className="grid grid-cols-1 gap-3"
                                             >
-                                                <div className="grid gap-1.5">
+                                                <div className="grid grid-cols-1 gap-1.5">
                                                     <Label htmlFor="cancel-note">
                                                         Reason (optional)
                                                     </Label>
@@ -1314,8 +1563,8 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                             <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
                                                                 Turn off to
                                                                 cancel without
-                                                                adding the
-                                                                units back to
+                                                                adding the units
+                                                                back to
                                                                 inventory.
                                                             </span>
                                                         </span>
@@ -1344,7 +1593,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                     )}
 
                                     {actions.can_refund && (
-                                        <section className="grid gap-3">
+                                        <section className="grid grid-cols-1 gap-3">
                                             <div>
                                                 <h3 className="text-sm font-semibold text-ink">
                                                     Record refund
@@ -1365,9 +1614,9 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                             </div>
                                             <form
                                                 onSubmit={submitRefund}
-                                                className="grid gap-3"
+                                                className="grid grid-cols-1 gap-3"
                                             >
-                                                <div className="grid gap-1.5">
+                                                <div className="grid grid-cols-1 gap-1.5">
                                                     <Label htmlFor="refund-amount">
                                                         Amount (KES)
                                                     </Label>
@@ -1406,7 +1655,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                         </p>
                                                     )}
                                                 </div>
-                                                <div className="grid gap-1.5">
+                                                <div className="grid grid-cols-1 gap-1.5">
                                                     <Label htmlFor="refund-reference">
                                                         Refund reference
                                                     </Label>
@@ -1443,7 +1692,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                         </p>
                                                     )}
                                                 </div>
-                                                <div className="grid gap-1.5">
+                                                <div className="grid grid-cols-1 gap-1.5">
                                                     <Label htmlFor="refund-note">
                                                         Note (optional)
                                                     </Label>
@@ -1488,6 +1737,237 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                 </CardContent>
                             </Card>
 
+                            {(actions.can_record_manual_payment ||
+                                actions.can_link_customer) && (
+                                <Card>
+                                    <CardHeader>
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="flex size-9 items-center justify-center rounded-xl bg-electric-50 text-electric-600 ring-1 ring-electric-100">
+                                                <Wallet
+                                                    aria-hidden="true"
+                                                    className="size-4.5"
+                                                />
+                                            </span>
+                                            <div>
+                                                <CardTitle className="text-base">
+                                                    Payment & customer tools
+                                                </CardTitle>
+                                                <CardDescription>
+                                                    Record offline payments and
+                                                    attach guest orders to an
+                                                    account.
+                                                </CardDescription>
+                                            </div>
+                                        </div>
+                                    </CardHeader>
+                                    <CardContent className="grid grid-cols-1 gap-6">
+                                        {actions.can_record_manual_payment && (
+                                            <form
+                                                onSubmit={submitManualPayment}
+                                                className="grid grid-cols-1 gap-3"
+                                            >
+                                                <div>
+                                                    <h3 className="text-sm font-semibold text-ink">
+                                                        Record manual payment
+                                                    </h3>
+                                                    <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+                                                        Use for cash, M-Pesa or
+                                                        bank transfers received
+                                                        outside the gateway.
+                                                    </p>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-2.5">
+                                                    <div className="grid grid-cols-1 gap-1.5">
+                                                        <Label htmlFor="manual-payment-amount">
+                                                            Amount (KES)
+                                                        </Label>
+                                                        <Input
+                                                            id="manual-payment-amount"
+                                                            type="number"
+                                                            min="0.01"
+                                                            step="0.01"
+                                                            value={
+                                                                manualPaymentForm
+                                                                    .data.amount
+                                                            }
+                                                            onChange={(event) =>
+                                                                manualPaymentForm.setData(
+                                                                    'amount',
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            aria-invalid={
+                                                                Boolean(
+                                                                    manualPaymentForm
+                                                                        .errors
+                                                                        .amount,
+                                                                ) || undefined
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div className="grid grid-cols-1 gap-1.5">
+                                                        <Label htmlFor="manual-payment-method">
+                                                            Method
+                                                        </Label>
+                                                        <select
+                                                            id="manual-payment-method"
+                                                            value={
+                                                                manualPaymentForm
+                                                                    .data.method
+                                                            }
+                                                            onChange={(event) =>
+                                                                manualPaymentForm.setData(
+                                                                    'method',
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            className={`${selectClass} h-10`}
+                                                        >
+                                                            <option value="cash">
+                                                                Cash
+                                                            </option>
+                                                            <option value="mpesa">
+                                                                M-Pesa
+                                                            </option>
+                                                            <option value="bank_transfer">
+                                                                Bank transfer
+                                                            </option>
+                                                            <option value="card">
+                                                                Card (offline)
+                                                            </option>
+                                                            <option value="other">
+                                                                Other
+                                                            </option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <div className="grid grid-cols-1 gap-1.5">
+                                                    <Label htmlFor="manual-payment-reference">
+                                                        Reference (optional)
+                                                    </Label>
+                                                    <Input
+                                                        id="manual-payment-reference"
+                                                        value={
+                                                            manualPaymentForm
+                                                                .data.reference
+                                                        }
+                                                        onChange={(event) =>
+                                                            manualPaymentForm.setData(
+                                                                'reference',
+                                                                event.target
+                                                                    .value,
+                                                            )
+                                                        }
+                                                        placeholder="e.g. M-Pesa code"
+                                                    />
+                                                </div>
+                                                <div className="grid grid-cols-1 gap-1.5">
+                                                    <Label htmlFor="manual-payment-note">
+                                                        Note (optional)
+                                                    </Label>
+                                                    <Input
+                                                        id="manual-payment-note"
+                                                        value={
+                                                            manualPaymentForm
+                                                                .data.note
+                                                        }
+                                                        onChange={(event) =>
+                                                            manualPaymentForm.setData(
+                                                                'note',
+                                                                event.target
+                                                                    .value,
+                                                            )
+                                                        }
+                                                        placeholder="Received at pickup counter"
+                                                    />
+                                                </div>
+                                                {manualPaymentError && (
+                                                    <Alert variant="danger">
+                                                        {manualPaymentError}
+                                                    </Alert>
+                                                )}
+                                                <Button
+                                                    type="submit"
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    disabled={
+                                                        manualPaymentForm.processing
+                                                    }
+                                                >
+                                                    <Wallet aria-hidden="true" />
+                                                    {manualPaymentForm.processing
+                                                        ? 'Recording…'
+                                                        : 'Record payment & mark paid'}
+                                                </Button>
+                                            </form>
+                                        )}
+
+                                        {actions.can_link_customer && (
+                                            <form
+                                                onSubmit={submitLinkCustomer}
+                                                className="grid grid-cols-1 gap-3 border-t border-line pt-5"
+                                            >
+                                                <div>
+                                                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                                                        <Link2
+                                                            aria-hidden="true"
+                                                            className="size-4 text-muted"
+                                                        />
+                                                        Link to customer account
+                                                    </h3>
+                                                    <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+                                                        Attach this guest order
+                                                        to an existing
+                                                        registered account by
+                                                        email.
+                                                    </p>
+                                                </div>
+                                                <div className="grid grid-cols-1 gap-1.5">
+                                                    <Label htmlFor="link-customer-email">
+                                                        Account email
+                                                    </Label>
+                                                    <Input
+                                                        id="link-customer-email"
+                                                        type="email"
+                                                        value={
+                                                            linkCustomerForm
+                                                                .data.email
+                                                        }
+                                                        onChange={(event) =>
+                                                            linkCustomerForm.setData(
+                                                                'email',
+                                                                event.target
+                                                                    .value,
+                                                            )
+                                                        }
+                                                    />
+                                                </div>
+                                                {linkCustomerError && (
+                                                    <Alert variant="danger">
+                                                        {linkCustomerError}
+                                                    </Alert>
+                                                )}
+                                                <Button
+                                                    type="submit"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={
+                                                        linkCustomerForm.processing
+                                                    }
+                                                >
+                                                    <Link2 aria-hidden="true" />
+                                                    {linkCustomerForm.processing
+                                                        ? 'Linking…'
+                                                        : 'Link customer'}
+                                                </Button>
+                                            </form>
+                                        )}
+                                    </CardContent>
+                                </Card>
+                            )}
+
                             <Card>
                                 <CardHeader>
                                     <div className="flex items-center gap-2.5">
@@ -1499,13 +1979,15 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         </span>
                                         <div>
                                             <CardTitle className="text-base">
-                                                Customer & delivery
+                                                {order.is_pickup
+                                                    ? 'Customer & pickup'
+                                                    : 'Customer & delivery'}
                                             </CardTitle>
                                         </div>
                                     </div>
                                 </CardHeader>
-                                <CardContent className="grid gap-4">
-                                    <dl className="grid gap-3">
+                                <CardContent className="grid grid-cols-1 gap-4">
+                                    <dl className="grid grid-cols-1 gap-3">
                                         <MetaItem label="Customer">
                                             <span className="inline-flex flex-wrap items-center gap-2">
                                                 {order.customer.name}
@@ -1527,7 +2009,34 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                         <MetaItem label="Phone">
                                             {order.customer.phone}
                                         </MetaItem>
-                                        <MetaItem label="Delivery address">
+                                        <MetaItem label="Fulfilment">
+                                            <span className="inline-flex flex-wrap items-center gap-2">
+                                                {order.is_pickup
+                                                    ? 'Pickup from store'
+                                                    : 'Delivery'}
+                                                {order.is_pickup && (
+                                                    <Badge variant="outline">
+                                                        Pickup
+                                                    </Badge>
+                                                )}
+                                                {order.delivery
+                                                    .provider_label && (
+                                                    <span className="text-[12.5px] text-muted">
+                                                        {
+                                                            order.delivery
+                                                                .provider_label
+                                                        }
+                                                    </span>
+                                                )}
+                                            </span>
+                                        </MetaItem>
+                                        <MetaItem
+                                            label={
+                                                order.is_pickup
+                                                    ? 'Pickup address'
+                                                    : 'Delivery address'
+                                            }
+                                        >
                                             {address.formatted ? (
                                                 <span className="whitespace-pre-line">
                                                     {address.formatted}
@@ -1554,7 +2063,13 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                 '—'
                                             )}
                                         </MetaItem>
-                                        <MetaItem label="Delivery quote">
+                                        <MetaItem
+                                            label={
+                                                order.is_pickup
+                                                    ? 'Pickup option'
+                                                    : 'Delivery quote'
+                                            }
+                                        >
                                             {order.delivery.provider_label ??
                                                 '—'}
                                             {order.delivery.eta_label
@@ -1580,9 +2095,8 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                             </MetaItem>
                                         )}
                                         {pickup && pickup.address && (
-                                            <MetaItem label="Pickup point">
-                                                {pickup.name ??
-                                                    'Vape Circuit'}
+                                            <MetaItem label="Store pickup details">
+                                                {pickup.name ?? 'Vape Circuit'}
                                                 <br />
                                                 {pickup.address}
                                                 {pickup.city
@@ -1596,7 +2110,13 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                 )}
                                             </MetaItem>
                                         )}
-                                        <MetaItem label="Order notes">
+                                        <MetaItem
+                                            label={
+                                                order.is_pickup
+                                                    ? 'Order notes'
+                                                    : 'Delivery notes'
+                                            }
+                                        >
                                             {order.notes ? (
                                                 <span className="whitespace-pre-line">
                                                     {order.notes}
@@ -1609,38 +2129,77 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                             order.fulfilment
                                                 .tracking_reference) && (
                                             <MetaItem label="Courier">
-                                                <span className="inline-flex items-start gap-1.5">
-                                                    <Truck
-                                                        aria-hidden="true"
-                                                        className="mt-0.5 size-3.5 shrink-0 text-muted"
-                                                    />
-                                                    <span>
+                                                <span className="grid grid-cols-1 gap-2">
+                                                    <span className="inline-flex items-center gap-1.5">
+                                                        <Truck
+                                                            aria-hidden="true"
+                                                            className="size-3.5 shrink-0 text-muted"
+                                                        />
+                                                        <span>
+                                                            {order.fulfilment
+                                                                .courier_name ??
+                                                                'Courier'}
+                                                        </span>
                                                         {order.fulfilment
-                                                            .courier_name ??
-                                                            'Courier'}
-                                                        {order.fulfilment
-                                                            .tracking_reference && (
-                                                            <>
-                                                                <br />
-                                                                <span className="font-mono text-[12px]">
-                                                                    {
+                                                            .courier_name && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    copyText(
                                                                         order
                                                                             .fulfilment
-                                                                            .tracking_reference
-                                                                    }
-                                                                </span>
-                                                            </>
+                                                                            .courier_name ??
+                                                                            '',
+                                                                        'Courier',
+                                                                    )
+                                                                }
+                                                                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-ink-soft hover:border-electric-300 hover:text-electric-600"
+                                                            >
+                                                                <Copy
+                                                                    aria-hidden="true"
+                                                                    className="size-3"
+                                                                />
+                                                                Copy
+                                                            </button>
                                                         )}
                                                     </span>
+                                                    {order.fulfilment
+                                                        .tracking_reference && (
+                                                        <span className="inline-flex items-center gap-1.5">
+                                                            <span className="font-mono text-[12px] break-all">
+                                                                {
+                                                                    order
+                                                                        .fulfilment
+                                                                        .tracking_reference
+                                                                }
+                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    copyText(
+                                                                        order
+                                                                            .fulfilment
+                                                                            .tracking_reference ??
+                                                                            '',
+                                                                        'Tracking reference',
+                                                                    )
+                                                                }
+                                                                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-ink-soft hover:border-electric-300 hover:text-electric-600"
+                                                            >
+                                                                <Copy
+                                                                    aria-hidden="true"
+                                                                    className="size-3"
+                                                                />
+                                                                Copy
+                                                            </button>
+                                                        </span>
+                                                    )}
                                                 </span>
                                             </MetaItem>
                                         )}
                                         {order.fulfilment.delivered_to && (
                                             <MetaItem label="Received by">
-                                                {
-                                                    order.fulfilment
-                                                        .delivered_to
-                                                }
+                                                {order.fulfilment.delivered_to}
                                             </MetaItem>
                                         )}
                                     </dl>
@@ -1648,7 +2207,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                     {timeline.length > 0 && (
                                         <>
                                             <hr className="border-line" />
-                                            <dl className="grid gap-2.5">
+                                            <dl className="grid grid-cols-1 gap-2.5">
                                                 {timeline.map((entry) => (
                                                     <div
                                                         key={entry.label}

@@ -9,7 +9,7 @@
     </h1>
     <p style="margin:0 0 22px;font-size:15px;line-height:24px;color:#4a5566;">
         Payment for this order has been confirmed and the stock is reserved for fulfilment.
-        You can start preparing the delivery.
+        You can start preparing the {{ $order->isPickup() ? 'pickup' : 'delivery' }}.
     </p>
 
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;background-color:#effaf4;border:1px solid #b8e8cf;border-radius:12px;">
@@ -30,11 +30,11 @@
                 <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#6d737e;">Customer</p>
                 <p style="margin:0 0 2px;font-weight:700;">{{ $order->customer_name }}</p>
                 <p style="margin:0 0 2px;color:#4a5566;">{{ $order->customer_email }} &middot; {{ $order->customer_phone }}</p>
-                <p style="margin:8px 0 0;color:#4a5566;">{{ $order->delivery_address['formatted'] ?? '' }}</p>
+                <p style="margin:8px 0 0;color:#4a5566;"><strong style="color:#0b1e35;">{{ $order->isPickup() ? 'Pickup' : 'Deliver' }}:</strong> {{ $order->delivery_address['formatted'] ?? '' }}</p>
                 @if (! empty($order->delivery_address['notes']))
                     <p style="margin:6px 0 0;color:#4a5566;"><strong style="color:#0b1e35;">Notes:</strong> {{ $order->delivery_address['notes'] }}</p>
                 @endif
-                @if (! empty($order->delivery_quote['eta_label']))
+                @if (! $order->isPickup() && ! empty($order->delivery_quote['eta_label']))
                     <p style="margin:6px 0 0;color:#4a5566;">Estimated delivery: <strong style="color:#0b1e35;">{{ $order->delivery_quote['eta_label'] }}</strong></p>
                 @endif
             </td>

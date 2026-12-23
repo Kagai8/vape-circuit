@@ -153,6 +153,7 @@ class Payment extends Model
             'qr', 'visa_qr' => 'QR code',
             'apple_pay' => 'Apple Pay',
             'eft' => 'EFT',
+            'cash_on_delivery' => 'Cash on delivery',
             default => ucfirst(str_replace('_', ' ', $this->channel)),
         };
     }

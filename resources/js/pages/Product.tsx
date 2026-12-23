@@ -3,6 +3,7 @@ import { useCartUI } from '@/components/storefront/cart-context';
 import { ProductImage } from '@/components/storefront/product-image';
 import { Spinner } from '@/components/ui/spinner';
 import StorefrontLayout from '@/layouts/storefront-layout';
+import { trackAddToCart, trackViewItem } from '@/lib/analytics';
 import type { SharedPageProps } from '@/types';
 import type {
     ProductDetail,
@@ -118,6 +119,34 @@ export default function Product({ product, seo }: ProductPageProps) {
 
     const paragraphs = descriptionParagraphs(product.description);
 
+    const variantId = variant?.id;
+    const variantSku = variant?.sku;
+    const variantName = variant?.name;
+    const variantPrice = variant?.price;
+
+    useEffect(() => {
+        if (variantId == null || variantPrice == null) {
+            return;
+        }
+
+        trackViewItem({
+            item_id: variantSku || String(variantId),
+            item_name: product.name,
+            item_variant: variantName ?? '',
+            item_category: product.category.name,
+            price: variantPrice,
+            quantity: 1,
+        });
+    }, [
+        product.id,
+        product.name,
+        product.category.name,
+        variantId,
+        variantSku,
+        variantName,
+        variantPrice,
+    ]);
+
     const isValueAvailable = (groupId: number, valueId: number): boolean => {
         const trial = { ...selection, [String(groupId)]: valueId };
 
@@ -147,7 +176,17 @@ export default function Product({ product, seo }: ProductPageProps) {
             { variant_id: variant.id, quantity: 1 },
             {
                 preserveScroll: true,
-                onSuccess: () => openCart(),
+                onSuccess: () => {
+                    trackAddToCart({
+                        item_id: variant.sku || String(variant.id),
+                        item_name: product.name,
+                        item_variant: variant.name,
+                        item_category: product.category.name,
+                        price: variant.price,
+                        quantity: 1,
+                    });
+                    openCart();
+                },
                 onError: (errors) =>
                     toast.error(
                         errors.cart ??

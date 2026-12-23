@@ -218,7 +218,10 @@
         $addressLines = array_values(array_filter([
             $address['formatted'] ?? null,
         ]));
-        $pickup = is_array($quote['pickup'] ?? null) ? $quote['pickup'] : null;
+        $pickup = is_array($quote['pickup'] ?? null)
+            ? $quote['pickup']
+            : (is_array($address['store'] ?? null) ? $address['store'] : null);
+        $isPickup = $order->isPickup();
         $hasCapturedPayment = $payment !== null && in_array($payment->status, ['successful', 'partially_refunded', 'refunded'], true);
     @endphp
     <div class="toolbar">
@@ -263,19 +266,40 @@
                     <p>{{ $order->customer_phone }}</p>
                 </section>
                 <section class="panel">
-                    <h2>Delivery address</h2>
-                    @if (! empty($address['name']))
-                        <p class="strong">{{ $address['name'] }}</p>
-                    @endif
-                    <p>
-                        @if (! empty($address['formatted']))
-                            {{ $address['formatted'] }}
-                        @else
-                            {{ collect([$address['line1'] ?? null, $address['line2'] ?? null, $address['area'] ?? null, $address['city'] ?? null, $address['postal_code'] ?? null])->filter()->implode(', ') ?: '—' }}
+                    <h2>{{ $isPickup ? 'Pickup from store' : 'Delivery address' }}</h2>
+                    @if ($isPickup)
+                        @if (! empty($pickup['name']))
+                            <p class="strong">{{ $pickup['name'] }}</p>
                         @endif
-                    </p>
-                    @if (! empty($address['phone']))
-                        <p class="muted">{{ $address['phone'] }}</p>
+                        <p>
+                            @if (! empty($pickup['address']))
+                                {{ $pickup['address'] }}
+                            @elseif (! empty($address['formatted']))
+                                {{ $address['formatted'] }}
+                            @else
+                                {{ collect([$address['line1'] ?? null, $address['line2'] ?? null, $address['area'] ?? null, $address['city'] ?? null, $address['postal_code'] ?? null])->filter()->implode(', ') ?: '—' }}
+                            @endif
+                        </p>
+                        @if (! empty($pickup['city']))
+                            <p class="muted">{{ $pickup['city'] }}</p>
+                        @endif
+                        @if (! empty($pickup['phone']))
+                            <p class="muted">{{ $pickup['phone'] }}</p>
+                        @endif
+                    @else
+                        @if (! empty($address['name']))
+                            <p class="strong">{{ $address['name'] }}</p>
+                        @endif
+                        <p>
+                            @if (! empty($address['formatted']))
+                                {{ $address['formatted'] }}
+                            @else
+                                {{ collect([$address['line1'] ?? null, $address['line2'] ?? null, $address['area'] ?? null, $address['city'] ?? null, $address['postal_code'] ?? null])->filter()->implode(', ') ?: '—' }}
+                            @endif
+                        </p>
+                        @if (! empty($address['phone']))
+                            <p class="muted">{{ $address['phone'] }}</p>
+                        @endif
                     @endif
                 </section>
             </div>
@@ -312,8 +336,8 @@
                     <span>{{ \App\Support\Kes::format($order->subtotal) }}</span>
                 </div>
                 <div>
-                    <span>Delivery{{ ! empty($quote['provider_label']) ? ' ('.$quote['provider_label'].')' : '' }}</span>
-                    <span>{{ \App\Support\Kes::format($order->delivery_fee) }}</span>
+                    <span>{{ $isPickup ? 'Pickup' : 'Delivery' }}{{ ! empty($quote['provider_label']) ? ' ('.$quote['provider_label'].')' : '' }}</span>
+                    <span>{{ $isPickup ? 'Free' : \App\Support\Kes::format($order->delivery_fee) }}</span>
                 </div>
                 <div class="grand">
                     <span>Total</span>
@@ -365,9 +389,9 @@
             </section>
 
             <section class="section">
-                <h2>Delivery &amp; fulfilment</h2>
+                <h2>{{ $isPickup ? 'Pickup & fulfilment' : 'Delivery & fulfilment' }}</h2>
                 <p>
-                    {{ $quote['provider_label'] ?? 'Delivery' }}
+                    {{ $quote['provider_label'] ?? ($isPickup ? 'Pickup from store' : 'Delivery') }}
                     @if (! empty($quote['eta_label']))
                         &middot; {{ $quote['eta_label'] }}
                     @endif
@@ -405,13 +429,11 @@
                 @if ($order->delivery_notes)
                     <p class="muted">Delivery notes: {{ $order->delivery_notes }}</p>
                 @endif
-                @if ($pickup && ! empty($pickup['address']))
+                @if (($isPickup || $pickup !== null) && $pickup && ! empty($pickup['address']))
                     <p class="muted">
-                        Pickup point:
+                        {{ $isPickup ? 'Collect from' : 'Pickup point' }}:
                         {{ $pickup['name'] ?? 'Vape Circuit' }}
-                        @if (! empty($pickup['address']))
-                            &middot; {{ $pickup['address'] }}
-                        @endif
+                        &middot; {{ $pickup['address'] }}
                         @if (! empty($pickup['city']))
                             &middot; {{ $pickup['city'] }}
                         @endif

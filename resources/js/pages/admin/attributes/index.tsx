@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/admin/confirm-dialog';
+import { ExportMenu } from '@/components/admin/export-menu';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -41,12 +43,14 @@ const typeVariant: Record<string, 'brand' | 'soft' | 'outline'> = {
 export default function AttributesIndex({ attributes }: AttributesIndexProps) {
     const [actionError, setActionError] = useState<string | null>(null);
 
-    const remove = (attribute: AttributeRow) => {
-        if (
-            !window.confirm(
-                `Delete “${attribute.name}”? This cannot be undone.`,
-            )
-        ) {
+    const remove = async (attribute: AttributeRow) => {
+        const confirmed = await confirmAction({
+            title: 'Delete this attribute?',
+            description: `Delete “${attribute.name}”? This cannot be undone.`,
+            confirmLabel: 'Delete attribute',
+        });
+
+        if (!confirmed) {
             return;
         }
 
@@ -68,7 +72,10 @@ export default function AttributesIndex({ attributes }: AttributesIndexProps) {
             description="Typed product specs such as brand, flavour, nicotine strength or battery capacity. Text and list attributes become storefront filters."
             active="catalogue"
         >
-            <div className="grid gap-5">
+            <div className="grid grid-cols-1 gap-5">
+                <div className="flex justify-end">
+                    <ExportMenu table="attributes" />
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm text-muted">
                         {attributes.length}{' '}

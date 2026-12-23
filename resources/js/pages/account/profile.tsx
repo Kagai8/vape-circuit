@@ -80,8 +80,9 @@ export default function Profile({ profile }: ProfilePageProps) {
                             <div>
                                 <CardTitle>Profile details</CardTitle>
                                 <CardDescription className="mt-1.5">
-                                    Your name appears on orders and emails. Changing
-                                    your email sends a fresh verification link.
+                                    Your name appears on orders and emails.
+                                    Changing your email sends a fresh
+                                    verification link.
                                 </CardDescription>
                             </div>
                         </div>
@@ -216,8 +217,8 @@ export default function Profile({ profile }: ProfilePageProps) {
                                 <CardTitle>Change password</CardTitle>
                                 <CardDescription className="mt-1.5">
                                     Use at least 8 characters with letters and
-                                    numbers. Passkeys on your account continue to
-                                    work.
+                                    numbers. Passkeys on your account continue
+                                    to work.
                                 </CardDescription>
                             </div>
                         </div>
@@ -248,7 +249,8 @@ export default function Profile({ profile }: ProfilePageProps) {
                                     autoComplete="current-password"
                                     aria-invalid={
                                         Boolean(
-                                            passwordForm.errors.current_password,
+                                            passwordForm.errors
+                                                .current_password,
                                         ) || undefined
                                     }
                                     required

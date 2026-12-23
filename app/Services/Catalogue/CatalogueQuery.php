@@ -277,6 +277,10 @@ class CatalogueQuery
             'category.parent:id,name,slug,parent_id',
             'images',
             'attributeValues.attribute',
+            'activeVariants' => fn ($variants) => $variants
+                ->orderBy('position')
+                ->orderBy('id')
+                ->select(['id', 'product_id', 'name', 'sku', 'price', 'stock', 'is_active', 'position']),
         ])
             ->withMin('activeVariants as min_price', 'price')
             ->withMax('activeVariants as max_price', 'price')
@@ -336,6 +340,15 @@ class CatalogueQuery
             'in_stock' => $stock > 0,
             'total_stock' => $stock,
             'variant_count' => (int) ($product->active_variants_count ?? 0),
+            'quick_add_variants' => $product->activeVariants->map(fn (ProductVariant $variant): array => [
+                'id' => $variant->id,
+                'name' => $variant->name,
+                'sku' => $variant->sku,
+                'price' => (float) $variant->price,
+                'price_label' => Kes::format((float) $variant->price),
+                'stock' => (int) $variant->stock,
+                'in_stock' => $variant->stock > 0,
+            ])->values()->all(),
             'is_featured' => (bool) $product->is_featured,
             'image' => $primaryImage?->payload(),
             'brand' => $product->attributeValue('brand'),

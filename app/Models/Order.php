@@ -13,8 +13,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'order_number',
     'user_id',
+    'customer_id',
     'idempotency_key',
     'status',
+    'delivery_method',
+    'payment_method',
     'customer_name',
     'customer_email',
     'customer_phone',
@@ -47,6 +50,16 @@ class Order extends Model
 {
     /** @use HasFactory<OrderFactory> */
     use HasFactory;
+
+    public const METHOD_DELIVERY = 'delivery';
+
+    public const METHOD_PICKUP = 'pickup';
+
+    public const PAYMENT_MPESA = 'mpesa';
+
+    public const PAYMENT_CARD = 'card';
+
+    public const PAYMENT_COD = 'cod';
 
     public const STATUS_PENDING_PAYMENT = 'pending_payment';
 
@@ -99,6 +112,11 @@ class Order extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class)->orderBy('id');
@@ -122,6 +140,62 @@ class Order extends Model
     public function internalNotes(): HasMany
     {
         return $this->hasMany(OrderNote::class)->orderByDesc('id');
+    }
+
+    public function communications(): HasMany
+    {
+        return $this->hasMany(OrderCommunication::class)->orderByDesc('id');
+    }
+
+    public function deliveryMethod(): string
+    {
+        return $this->delivery_method === self::METHOD_PICKUP
+            ? self::METHOD_PICKUP
+            : self::METHOD_DELIVERY;
+    }
+
+    public function isPickup(): bool
+    {
+        return $this->deliveryMethod() === self::METHOD_PICKUP;
+    }
+
+    public function isCod(): bool
+    {
+        return $this->payment_method === self::PAYMENT_COD;
+    }
+
+    public function paymentMethodLabel(): string
+    {
+        return match ($this->payment_method) {
+            self::PAYMENT_MPESA => 'M-Pesa',
+            self::PAYMENT_CARD => 'Card',
+            self::PAYMENT_COD => 'Cash on delivery',
+            default => 'Online payment',
+        };
+    }
+
+    public function isOnlinePayment(): bool
+    {
+        return in_array($this->payment_method, [self::PAYMENT_MPESA, self::PAYMENT_CARD], true)
+            || ($this->payment_method === null && ! $this->isCod());
+    }
+
+    public function paymentConfirmed(): bool
+    {
+        if (! in_array($this->status, [
+            self::STATUS_PAID,
+            self::STATUS_PROCESSING,
+            self::STATUS_DISPATCHED,
+            self::STATUS_DELIVERED,
+        ], true)) {
+            return false;
+        }
+
+        return $this->paid_at !== null
+            || $this->payments()->whereIn('status', [
+                Payment::STATUS_SUCCESSFUL,
+                Payment::STATUS_PARTIALLY_REFUNDED,
+            ])->exists();
     }
 
     public function isPendingPayment(): bool

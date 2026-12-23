@@ -10,7 +10,7 @@ class MediaController extends Controller
 {
     public function __invoke(string $path): BinaryFileResponse
     {
-        if (str_contains($path, '..') || ! str_starts_with($path, 'catalogue/')) {
+        if (str_contains($path, '..') || (! str_starts_with($path, 'catalogue/') && ! str_starts_with($path, 'content/'))) {
             abort(404);
         }
 

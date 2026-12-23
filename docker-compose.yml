@@ -33,7 +33,7 @@ services:
       - "5435:5432"
 
   mailpit:
-    # Catches every email the app sends. Web inbox: http://localhost:8027
+    # Catches every email the app sends.
     image: axllent/mailpit:latest
     restart: unless-stopped
     ports:

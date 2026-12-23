@@ -461,8 +461,8 @@ class CheckoutTest extends TestCase
         $second->assertSessionHasNoErrors();
 
         $this->assertSame(
-            $first->headers->get('Location'),
-            $second->headers->get('Location'),
+            parse_url((string) $first->headers->get('Location'), PHP_URL_PATH),
+            parse_url((string) $second->headers->get('Location'), PHP_URL_PATH),
         );
         $this->assertDatabaseCount('orders', 1);
         $this->assertDatabaseCount('order_items', 1);

@@ -138,9 +138,7 @@ export default function OrdersIndex({ orders }: OrdersIndexProps) {
                                                 >
                                                     <Link href={order.url}>
                                                         View order
-                                                        <ArrowRight
-                                                            aria-hidden="true"
-                                                        />
+                                                        <ArrowRight aria-hidden="true" />
                                                     </Link>
                                                 </Button>
                                                 <Button
@@ -149,15 +147,11 @@ export default function OrdersIndex({ orders }: OrdersIndexProps) {
                                                     variant="outline"
                                                 >
                                                     <a
-                                                        href={
-                                                            order.invoice_url
-                                                        }
+                                                        href={order.invoice_url}
                                                         target="_blank"
                                                         rel="noreferrer"
                                                     >
-                                                        <FileText
-                                                            aria-hidden="true"
-                                                        />
+                                                        <FileText aria-hidden="true" />
                                                         Invoice
                                                     </a>
                                                 </Button>

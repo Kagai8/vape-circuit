@@ -14,14 +14,7 @@ import { Spinner } from '@/components/ui/spinner';
 import AccountLayout from '@/layouts/account-layout';
 import type { AddressPayload } from '@/types/account';
 import { Link, router } from '@inertiajs/react';
-import {
-    Check,
-    MapPin,
-    Pencil,
-    Plus,
-    Star,
-    Trash2,
-} from 'lucide-react';
+import { Check, MapPin, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 interface AddressesIndexProps {

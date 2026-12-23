@@ -66,6 +66,15 @@ export interface ProductCard {
     in_stock: boolean;
     total_stock: number;
     variant_count: number;
+    quick_add_variants?: Array<{
+        id: number;
+        name: string | null;
+        sku: string | null;
+        price: number;
+        price_label: string;
+        stock: number;
+        in_stock: boolean;
+    }>;
     is_featured: boolean;
     image: ProductImagePayload | null;
     brand: string | null;

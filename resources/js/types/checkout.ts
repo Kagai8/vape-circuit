@@ -1,5 +1,6 @@
 import type { CartSnapshot } from '@/types';
 import type { ProductImagePayload } from '@/types/catalogue';
+import type { SmsStatusPayload } from '@/types/sms';
 
 export interface DeliveryQuotePayload {
     provider: string;
@@ -24,8 +25,57 @@ export interface CheckoutTotals {
 }
 
 export interface CheckoutQuoteResponse {
+    delivery_method?: 'delivery' | 'pickup';
     quote: DeliveryQuotePayload;
     totals: CheckoutTotals;
+}
+
+export type DeliveryMethod = 'delivery' | 'pickup';
+
+export interface PickupDetails {
+    name: string;
+    phone: string;
+    address: string;
+    city: string;
+}
+
+export interface DeliveryOptionsPayload {
+    provider: string;
+    provider_label: string;
+    enabled: boolean;
+    live_quotes: boolean;
+    pickup: PickupDetails;
+    pickup_coordinates: {
+        latitude: number | null;
+        longitude: number | null;
+    };
+}
+
+export interface PaymentOptionsPayload {
+    online_available: boolean;
+    provider: string;
+    cod_enabled: boolean;
+    cod_instructions: string;
+    methods: Array<{
+        value: 'mpesa' | 'card' | 'cod';
+        label: string;
+        description: string;
+        enabled?: boolean;
+    }>;
+}
+
+export interface PurchaseAnalyticsPayload {
+    transaction_id: string;
+    value: number;
+    shipping: number;
+    currency: string;
+    items: Array<{
+        item_id: string;
+        item_name: string;
+        item_variant?: string | null;
+        price: number;
+        quantity: number;
+    }>;
 }
 
 export interface CheckoutPageProps {
@@ -44,12 +94,16 @@ export interface CheckoutPageProps {
     };
     idempotency_key: string;
     reservation_minutes: number;
+    delivery_options: DeliveryOptionsPayload;
+    payment_options: PaymentOptionsPayload;
 }
 
 export interface OrderAddressPayload {
     name: string;
     phone: string;
     email: string;
+    pickup?: boolean;
+    store?: PickupDetails | null;
     line1: string;
     line2: string | null;
     area: string | null;
@@ -67,6 +121,7 @@ export interface OrderPaymentPayload {
     status_label: string | null;
     reference: string | null;
     method: string | null;
+    method_label?: string;
     provider: string | null;
     provider_label: string | null;
     gateway_response: string | null;
@@ -85,6 +140,11 @@ export interface OrderConfirmationPayload {
     order_number: string;
     status: string;
     status_label: string;
+    delivery_method: DeliveryMethod;
+    is_pickup: boolean;
+    payment_method?: string | null;
+    payment_method_label?: string;
+    is_cod?: boolean;
     placed_at: string | null;
     placed_at_label: string | null;
     customer: {
@@ -118,6 +178,7 @@ export interface OrderConfirmationPayload {
         provider_label: string | null;
         eta_label: string | null;
         quote_expires_at: string | null;
+        pickup?: PickupDetails | null;
     };
     stock_reserved_until: string | null;
     stock_reserved_until_label: string | null;
@@ -129,16 +190,32 @@ export interface AdminSettingsPayload {
     flat_rate_fee: number;
     flat_rate_eta_min: number;
     flat_rate_eta_max: number;
+    own_driver_fee: number;
+    own_driver_eta_min: number;
+    own_driver_eta_max: number;
     pickup_name: string;
     pickup_phone: string;
     pickup_address: string;
     pickup_city: string;
+    pickup_latitude: number | null;
+    pickup_longitude: number | null;
+    delivery_enabled: boolean;
+    delivery_live_quotes: boolean;
     contact_email: string;
     contact_location: string;
     contact_hours: string;
     contact_whatsapp: string;
     payment_provider: string;
     paystack_public_key: string;
+    cod_enabled: boolean;
+    cod_instructions: string;
+    tracking_lookup: 'email' | 'phone' | 'either';
+    sms_provider: string;
+    sms_environment: string;
+    sms_username: string;
+    sms_sender_id: string;
+    sms_notify_order_placed: boolean;
+    sms_notify_order_status: boolean;
 }
 
 export interface AdminSettingsProps {
@@ -147,8 +224,17 @@ export interface AdminSettingsProps {
     uber: {
         provider: string;
         configured: boolean;
+        enabled: boolean;
         environment: string;
+        client_id: string;
+        customer_id: string;
+        client_id_source: string | null;
+        customer_id_source: string | null;
+        client_secret_set: boolean;
+        client_secret_hint: string | null;
+        client_secret_source: string | null;
     };
+    sms: SmsStatusPayload;
     payments: {
         provider: string;
         configured: boolean;
@@ -164,6 +250,8 @@ export interface AdminSettingsProps {
             public_source: string | null;
         };
         webhook_url: string;
+        webhook_local_url: string;
+        public_url_configured: boolean;
         fake_checkout_enabled: boolean;
     };
 }

@@ -4,8 +4,10 @@ namespace App\Services\Catalogue;
 
 use App\Models\Attribute;
 use App\Models\Category;
+use App\Models\Page;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Settings\StoreSettings;
 use Illuminate\Support\Str;
 
 final class CatalogueSeo
@@ -142,6 +144,171 @@ final class CatalogueSeo
                 ['label' => 'Home', 'url' => '/'],
                 ['label' => 'Shop', 'url' => '/shop'],
             ])],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function home(): array
+    {
+        $settings = app(StoreSettings::class);
+        $seo = $settings->seo();
+        $description = $seo['description'] ?: 'Premium vapes, pods and e-liquids, delivered across Nairobi. Guest checkout, pickup available, real help.';
+
+        return [
+            'title' => $seo['title'] ?: 'Find your next everyday vape',
+            'description' => Str::limit($description, 160),
+            'canonical' => self::absolute('/'),
+            'image' => '/og-default.png',
+            'image_alt' => 'Vape Circuit — vapes, pods and e-liquids in Nairobi',
+            'type' => 'website',
+            'noindex' => false,
+            'json_ld' => [
+                self::organizationLd(),
+                self::storeLd(),
+                self::websiteLd(),
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function organizationLd(): array
+    {
+        $settings = app(StoreSettings::class);
+        $contact = $settings->contact();
+        $pickup = $settings->pickup();
+        $email = trim($contact['email']);
+
+        $data = array_filter([
+            '@context' => 'https://schema.org',
+            '@type' => 'Organization',
+            '@id' => self::absolute('/#organization'),
+            'name' => 'Vape Circuit',
+            'url' => self::absolute('/'),
+            'logo' => self::absolute('/icon-512.png'),
+            'email' => $email !== '' ? $email : null,
+            'telephone' => trim($pickup['phone']) !== '' ? trim($pickup['phone']) : null,
+        ], fn ($value) => $value !== null && $value !== '');
+
+        if ($email !== '' || trim($pickup['phone']) !== '') {
+            $data['contactPoint'] = array_filter([
+                '@type' => 'ContactPoint',
+                'contactType' => 'customer service',
+                'email' => $email !== '' ? $email : null,
+                'telephone' => trim($pickup['phone']) !== '' ? trim($pickup['phone']) : null,
+                'areaServed' => 'KE',
+                'availableLanguage' => ['English', 'Swahili'],
+            ], fn ($value) => $value !== null && $value !== '');
+        }
+
+        return $data;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function storeLd(): array
+    {
+        $settings = app(StoreSettings::class);
+        $contact = $settings->contact();
+        $pickup = $settings->pickup();
+        $address = array_filter([
+            '@type' => 'PostalAddress',
+            'streetAddress' => trim($pickup['address']) !== '' ? trim($pickup['address']) : null,
+            'addressLocality' => trim($pickup['city']) !== '' ? trim($pickup['city']) : 'Nairobi',
+            'addressCountry' => 'KE',
+        ], fn ($value) => $value !== null && $value !== '');
+
+        return array_filter([
+            '@context' => 'https://schema.org',
+            '@type' => 'Store',
+            '@id' => self::absolute('/#store'),
+            'name' => $pickup['name'] !== '' ? $pickup['name'] : 'Vape Circuit',
+            'url' => self::absolute('/'),
+            'image' => self::absolute('/og-default.png'),
+            'telephone' => trim($pickup['phone']) !== '' ? trim($pickup['phone']) : null,
+            'email' => trim($contact['email']) !== '' ? trim($contact['email']) : null,
+            'priceRange' => 'KES',
+            'currenciesAccepted' => 'KES',
+            'address' => $address,
+            'parentOrganization' => ['@id' => self::absolute('/#organization')],
+        ], fn ($value) => $value !== null && $value !== '');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function websiteLd(): array
+    {
+        return [
+            '@context' => 'https://schema.org',
+            '@type' => 'WebSite',
+            '@id' => self::absolute('/#website'),
+            'name' => 'Vape Circuit',
+            'url' => self::absolute('/'),
+            'inLanguage' => 'en-KE',
+            'publisher' => ['@id' => self::absolute('/#organization')],
+            'potentialAction' => [
+                '@type' => 'SearchAction',
+                'target' => [
+                    '@type' => 'EntryPoint',
+                    'urlTemplate' => self::absolute('/shop').'?q={search_term_string}',
+                ],
+                'query-input' => 'required name=search_term_string',
+            ],
+        ];
+    }
+
+    /**
+     * @param  list<array{label: string, url: string}>  $breadcrumbs
+     * @return array<string, mixed>
+     */
+    public static function page(Page $page, array $breadcrumbs): array
+    {
+        $description = trim($page->metaDescription());
+
+        return [
+            'title' => $page->metaTitle(),
+            'description' => Str::limit($description !== '' ? $description : "{$page->title} — Vape Circuit.", 160),
+            'canonical' => self::absolute($page->urlPath()),
+            'image' => '/og-default.png',
+            'image_alt' => $page->title,
+            'type' => 'article',
+            'noindex' => ! $page->isPublished(),
+            'json_ld' => [self::breadcrumbLd($breadcrumbs)],
+        ];
+    }
+
+    /**
+     * @param  list<array{label: string, url: string}>  $breadcrumbs
+     * @return array<string, mixed>
+     */
+    public static function contactPage(array $breadcrumbs): array
+    {
+        $contact = app(StoreSettings::class)->contact();
+        $description = 'Contact Vape Circuit in Nairobi — ask about products, orders or pickup. '
+            .($contact['email'] ? "Email {$contact['email']} or use the contact form." : 'Use the contact form and we will reply.');
+
+        return [
+            'title' => 'Contact us',
+            'description' => Str::limit($description, 160),
+            'canonical' => self::absolute('/contact'),
+            'image' => '/og-default.png',
+            'image_alt' => 'Contact Vape Circuit',
+            'type' => 'website',
+            'noindex' => false,
+            'json_ld' => [
+                self::breadcrumbLd($breadcrumbs),
+                [
+                    '@context' => 'https://schema.org',
+                    '@type' => 'ContactPage',
+                    'name' => 'Contact Vape Circuit',
+                    'url' => self::absolute('/contact'),
+                ],
+            ],
         ];
     }
 

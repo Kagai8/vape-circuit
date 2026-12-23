@@ -7,7 +7,28 @@
         <meta name="theme-color" content="#FFFFFF" />
         <meta name="color-scheme" content="light" />
 
+        @php
+            $siteSeo = app(\App\Services\Content\ContentService::class)->seo();
+            $ga4Id = preg_match('/^G-[A-Z0-9]{4,20}$/', strtoupper((string) $siteSeo['ga4_id'])) === 1
+                ? strtoupper((string) $siteSeo['ga4_id'])
+                : null;
+        @endphp
+
+        @if ($siteSeo['gsc_verification'] !== '')
+            <meta name="google-site-verification" content="{{ $siteSeo['gsc_verification'] }}" />
+        @endif
+
         <title inertia>{{ config('app.name', 'Vape Circuit') }}</title>
+
+        @if ($ga4Id !== null)
+            <script async src="https://www.googletagmanager.com/gtag/js?id={{ $ga4Id }}"></script>
+            <script>
+                window.dataLayer = window.dataLayer || [];
+                function gtag() { window.dataLayer.push(arguments); }
+                gtag('js', new Date());
+                gtag('config', @json($ga4Id), { send_page_view: false });
+            </script>
+        @endif
 
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />

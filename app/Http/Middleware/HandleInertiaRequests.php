@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\User;
 use App\Services\Cart\CartManager;
 use App\Services\Cart\CartService;
+use App\Services\Content\ContentService;
 use App\Services\Settings\StoreSettings;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -24,6 +25,7 @@ class HandleInertiaRequests extends Middleware
         private readonly CartManager $carts,
         private readonly CartService $cartService,
         private readonly StoreSettings $settings,
+        private readonly ContentService $content,
     ) {}
 
     /**
@@ -61,6 +63,11 @@ class HandleInertiaRequests extends Middleware
         $user = $request->user();
         $session = $request->hasSession() ? $request->session() : null;
 
+        $seo = $this->content->seo();
+        $ga4Id = preg_match('/^G-[A-Z0-9]{4,20}$/i', $seo['ga4_id']) === 1
+            ? strtoupper($seo['ga4_id'])
+            : null;
+
         return [
             'appName' => config('app.name'),
             'auth' => [
@@ -83,8 +90,14 @@ class HandleInertiaRequests extends Middleware
                 ? $this->cartService->snapshot(null)
                 : $this->cartService->snapshot($this->carts->current($request)),
             'storefront' => [
-                'announcement' => null,
+                'announcement' => $this->content->announcement(),
                 'contact' => $this->settings->contact(),
+                'navigation' => $this->content->navigation(),
+                'social' => $this->content->social(),
+                'analytics' => [
+                    'ga4_id' => $ga4Id,
+                    'enabled' => $ga4Id !== null,
+                ],
             ],
         ];
     }

@@ -1,3 +1,4 @@
+import { ExportMenu } from '@/components/admin/export-menu';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -193,8 +194,11 @@ export default function ImportsIndex({
             description="Bulk-create or update products from a CSV file: one row per variant, grouped by product name. Validate first, then run the import in the background."
             active="catalogue"
         >
-            <div className="grid gap-6">
-                <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
+            <div className="grid grid-cols-1 gap-6">
+                <div className="flex justify-end">
+                    <ExportMenu table="imports" />
+                </div>
+                <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
                     <Card>
                         <CardHeader>
                             <CardTitle>Import a CSV file</CardTitle>
@@ -204,7 +208,7 @@ export default function ImportsIndex({
                                 review the preview and errors first.
                             </CardDescription>
                         </CardHeader>
-                        <CardContent className="grid gap-4">
+                        <CardContent className="grid grid-cols-1 gap-4">
                             {uploadErrorSummary.length > 0 && (
                                 <Alert
                                     variant="danger"
@@ -220,7 +224,7 @@ export default function ImportsIndex({
 
                             <form
                                 onSubmit={submitPreview}
-                                className="grid gap-4"
+                                className="grid grid-cols-1 gap-4"
                             >
                                 <FileUpload
                                     label="Drop a CSV file here, or browse"
@@ -234,7 +238,7 @@ export default function ImportsIndex({
                                     }
                                     error={form.errors.file}
                                 />
-                                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                                     <Field
                                         label="Import mode"
                                         htmlFor="import-mode"
@@ -286,7 +290,7 @@ export default function ImportsIndex({
                                 any order.
                             </CardDescription>
                         </CardHeader>
-                        <CardContent className="grid gap-4">
+                        <CardContent className="grid grid-cols-1 gap-4">
                             <Button asChild variant="outline">
                                 <a href={template_url}>
                                     <Download aria-hidden="true" />
@@ -584,7 +588,7 @@ function SelectedImportPanel({
                     </div>
                 </div>
             </CardHeader>
-            <CardContent className="grid gap-6">
+            <CardContent className="grid grid-cols-1 gap-6">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                     <Stat
                         label="Rows"
@@ -617,7 +621,7 @@ function SelectedImportPanel({
                 </div>
 
                 {selected.errors.length > 0 && (
-                    <div className="grid gap-2">
+                    <div className="grid grid-cols-1 gap-2">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <h4 className="text-sm font-semibold text-ink">
                                 Validation issues
@@ -684,7 +688,7 @@ function SelectedImportPanel({
                         </div>
                     )}
 
-                <div className="grid gap-2">
+                <div className="grid grid-cols-1 gap-2">
                     <h4 className="text-sm font-semibold text-ink">
                         Products in this file
                     </h4>
@@ -693,11 +697,11 @@ function SelectedImportPanel({
                             No products could be read from this file.
                         </p>
                     ) : (
-                        <ul className="grid gap-2.5">
+                        <ul className="grid grid-cols-1 gap-2.5">
                             {selected.sample_products.map((product) => (
                                 <li
                                     key={product.slug}
-                                    className="grid gap-2 rounded-2xl border border-line bg-surface p-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                                    className="grid grid-cols-1 gap-2 rounded-2xl border border-line bg-surface p-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
                                 >
                                     <div className="min-w-0">
                                         <div className="flex flex-wrap items-center gap-2">

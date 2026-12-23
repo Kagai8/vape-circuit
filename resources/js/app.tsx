@@ -2,6 +2,7 @@ import '../css/app.css';
 import '../css/storefront.css';
 
 import { CartProvider, useCartUI } from '@/components/storefront/cart-context';
+import { configureAnalytics, trackPageView } from '@/lib/analytics';
 import type { FlashMessages, SharedPageProps } from '@/types';
 import { createInertiaApp, router } from '@inertiajs/react';
 import { MotionConfig } from 'framer-motion';
@@ -95,8 +96,29 @@ createInertiaApp({
             announceFlash(pageProps.flash);
         });
 
+        router.on('navigate', (event) => {
+            const page = event.detail.page;
+            const pageProps = page.props as Partial<SharedPageProps> & {
+                seo?: { title?: string };
+            };
+            configureAnalytics(pageProps.storefront?.analytics);
+
+            const seoTitle = pageProps.seo?.title;
+            if (typeof seoTitle === 'string' && seoTitle.length > 0) {
+                const title = seoTitle
+                    .toLowerCase()
+                    .includes(appName.toLowerCase())
+                    ? seoTitle
+                    : `${seoTitle} - ${appName}`;
+                trackPageView(page.url, title);
+            } else {
+                window.setTimeout(() => trackPageView(page.url), 60);
+            }
+        });
+
         const initialPage = props.initialPage.props as Partial<SharedPageProps>;
         announceFlash(initialPage.flash);
+        configureAnalytics(initialPage.storefront?.analytics);
 
         createRoot(el).render(
             <MotionConfig reducedMotion="user">

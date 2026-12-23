@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/admin/confirm-dialog';
+import { ExportMenu } from '@/components/admin/export-menu';
 import { ProductImage } from '@/components/storefront/product-image';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -60,10 +62,14 @@ export default function CategoriesIndex({ categories }: CategoriesIndexProps) {
         );
     };
 
-    const remove = (category: CategoryRowData) => {
-        if (
-            !window.confirm(`Delete “${category.name}”? This cannot be undone.`)
-        ) {
+    const remove = async (category: CategoryRowData) => {
+        const confirmed = await confirmAction({
+            title: 'Delete this category?',
+            description: `Delete “${category.name}”? This cannot be undone.`,
+            confirmLabel: 'Delete category',
+        });
+
+        if (!confirmed) {
             return;
         }
 
@@ -85,7 +91,10 @@ export default function CategoriesIndex({ categories }: CategoriesIndexProps) {
             description="Organise the catalogue. Roots are top-level shop lanes; each root can hold subcategories."
             active="catalogue"
         >
-            <div className="grid gap-5">
+            <div className="grid grid-cols-1 gap-5">
+                <div className="flex justify-end">
+                    <ExportMenu table="categories" />
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm text-muted">
                         {categories.length}{' '}
@@ -123,7 +132,7 @@ export default function CategoriesIndex({ categories }: CategoriesIndexProps) {
                         }
                     />
                 ) : (
-                    <div className="grid gap-4">
+                    <div className="grid grid-cols-1 gap-4">
                         {categories.map((root, rootIndex) => (
                             <Card key={root.id} className="overflow-hidden">
                                 <CategoryRow
@@ -137,7 +146,7 @@ export default function CategoriesIndex({ categories }: CategoriesIndexProps) {
                                     onRemove={remove}
                                 />
                                 {root.children.length > 0 && (
-                                    <div className="grid gap-2.5 border-t border-line bg-surface-subtle/50 p-3 sm:p-4">
+                                    <div className="grid grid-cols-1 gap-2.5 border-t border-line bg-surface-subtle/50 p-3 sm:p-4">
                                         {root.children.map(
                                             (child, childIndex) => (
                                                 <CategoryRow

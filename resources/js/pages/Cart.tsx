@@ -1,6 +1,10 @@
 import { SeoHead } from '@/components/seo-head';
-import { CartLineRow } from '@/components/storefront/cart-line';
+import {
+    CartLineRow,
+    cartLineAnalytics,
+} from '@/components/storefront/cart-line';
 import StorefrontLayout from '@/layouts/storefront-layout';
+import { trackRemoveFromCart } from '@/lib/analytics';
 import type { SharedPageProps } from '@/types';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowRight, Lock, ShoppingBag, Trash2 } from 'lucide-react';
@@ -16,9 +20,13 @@ export default function Cart() {
             return;
         }
 
+        const removed = cart.items.map((line) => cartLineAnalytics(line));
+
         setClearing(true);
         router.delete('/cart', {
             preserveScroll: true,
+            onSuccess: () =>
+                removed.forEach((item) => trackRemoveFromCart(item)),
             onError: (errors) =>
                 toast.error(
                     errors.cart ??
@@ -44,7 +52,7 @@ export default function Cart() {
                         <p className="vc-cart-head-sub">
                             {cart.count === 0
                                 ? 'Nothing here yet.'
-                                : `${cart.count} ${cart.count === 1 ? 'item' : 'items'} ready when you are. Delivery is calculated at checkout.`}
+                                : `${cart.count} ${cart.count === 1 ? 'item' : 'items'} ready when you are. Delivery or free store pickup is chosen at checkout.`}
                         </p>
                     </header>
 
@@ -89,8 +97,8 @@ export default function Cart() {
                                             <dd>{cart.subtotal_label}</dd>
                                         </div>
                                         <div>
-                                            <dt>Delivery</dt>
-                                            <dd>Calculated at checkout</dd>
+                                            <dt>Delivery or pickup</dt>
+                                            <dd>Chosen at checkout</dd>
                                         </div>
                                     </dl>
                                     <div className="vc-cart-summary-total">

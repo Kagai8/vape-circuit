@@ -129,7 +129,7 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
             }
             active="staff"
         >
-            <form onSubmit={submit} className="grid gap-5">
+            <form onSubmit={submit} className="grid grid-cols-1 gap-5">
                 {(clientError !== null || errorSummary.length > 0) && (
                     <Alert
                         variant="danger"
@@ -147,8 +147,8 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
                     </Alert>
                 )}
 
-                <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
-                    <div className="grid gap-5">
+                <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+                    <div className="grid grid-cols-1 gap-5">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Account details</CardTitle>
@@ -158,8 +158,8 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
                                     and can sign in immediately.
                                 </CardDescription>
                             </CardHeader>
-                            <CardContent className="grid gap-4">
-                                <div className="grid gap-4 sm:grid-cols-2">
+                            <CardContent className="grid grid-cols-1 gap-4">
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                     <Field
                                         label="Full name"
                                         htmlFor="staff-name"
@@ -203,7 +203,7 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
                                     </Field>
                                 </div>
 
-                                <div className="grid gap-4 rounded-xl border border-line bg-surface-subtle/50 p-4">
+                                <div className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface-subtle/50 p-4">
                                     <div>
                                         <p className="text-sm font-semibold text-ink">
                                             {editing
@@ -216,7 +216,7 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
                                                 : 'At least 8 characters, including letters and numbers. Share it securely — they can change it from their account.'}
                                         </p>
                                     </div>
-                                    <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                         <Field
                                             label={
                                                 editing
@@ -247,9 +247,7 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
                                             htmlFor="staff-password-confirmation"
                                             required={!editing}
                                             optional={editing}
-                                            error={
-                                                errors.password_confirmation
-                                            }
+                                            error={errors.password_confirmation}
                                         >
                                             <Input
                                                 id="staff-password-confirmation"
@@ -281,7 +279,7 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
                                     admin workspace.
                                 </CardDescription>
                             </CardHeader>
-                            <CardContent className="grid gap-3">
+                            <CardContent className="grid grid-cols-1 gap-3">
                                 <Field
                                     label="Role"
                                     htmlFor="staff-role"
@@ -318,7 +316,7 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
                                     </select>
                                 </Field>
 
-                                <ul className="grid gap-2">
+                                <ul className="grid grid-cols-1 gap-2">
                                     {roles.map((role) => (
                                         <li
                                             key={role.value}
@@ -355,9 +353,9 @@ export default function StaffForm({ member, roles }: StaffFormProps) {
                         </Card>
                     </div>
 
-                    <div className="grid gap-5">
+                    <div className="grid grid-cols-1 gap-5">
                         <Card>
-                            <CardContent className="grid gap-3 pt-5 sm:pt-6">
+                            <CardContent className="grid grid-cols-1 gap-3 pt-5 sm:pt-6">
                                 <Button
                                     type="submit"
                                     size="lg"

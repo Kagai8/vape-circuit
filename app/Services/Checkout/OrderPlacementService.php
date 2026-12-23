@@ -4,10 +4,12 @@ namespace App\Services\Checkout;
 
 use App\Models\Cart;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Customers\CustomerService;
 use App\Services\Delivery\DeliveryQuote;
 use App\Services\Delivery\DeliveryQuoteRequest;
 use App\Services\Settings\StoreSettings;
@@ -20,6 +22,7 @@ class OrderPlacementService
     public function __construct(
         private readonly StoreSettings $settings,
         private readonly OrderLifecycleService $lifecycle,
+        private readonly CustomerService $customers,
     ) {}
 
     /**
@@ -30,12 +33,36 @@ class OrderPlacementService
     public function place(
         Cart $cart,
         array $customer,
-        DeliveryQuoteRequest $address,
+        ?DeliveryQuoteRequest $address,
         DeliveryQuote $quote,
         ?User $user,
         string $idempotencyKey,
+        string $deliveryMethod = Order::METHOD_DELIVERY,
+        ?string $paymentMethod = null,
     ): Order {
-        return DB::transaction(function () use ($cart, $customer, $address, $quote, $user, $idempotencyKey): Order {
+        $deliveryMethod = $deliveryMethod === Order::METHOD_PICKUP
+            ? Order::METHOD_PICKUP
+            : Order::METHOD_DELIVERY;
+
+        $paymentMethod = in_array($paymentMethod, [
+            Order::PAYMENT_MPESA,
+            Order::PAYMENT_CARD,
+            Order::PAYMENT_COD,
+        ], true) ? $paymentMethod : null;
+
+        if ($deliveryMethod === Order::METHOD_DELIVERY && $address === null) {
+            throw ValidationException::withMessages([
+                'address_line1' => 'Enter the delivery address for this order.',
+            ]);
+        }
+
+        if ($paymentMethod === Order::PAYMENT_COD && ! $this->settings->codEnabled()) {
+            throw ValidationException::withMessages([
+                'payment_method' => 'Cash on delivery is not available right now. Please choose another payment method.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($cart, $customer, $address, $quote, $user, $idempotencyKey, $deliveryMethod, $paymentMethod): Order {
             // Serialize submissions for the same cart so a double-click cannot
             // create two orders or decrement stock twice.
             $lockedCart = Cart::query()->lockForUpdate()->find($cart->id);
@@ -102,7 +129,7 @@ class OrderPlacementService
             }
 
             $subtotal = round($subtotal, 2);
-            $deliveryFee = round($quote->fee, 2);
+            $deliveryFee = $deliveryMethod === Order::METHOD_PICKUP ? 0.0 : round($quote->fee, 2);
             $total = round($subtotal + $deliveryFee, 2);
             $orderNumber = $this->generateOrderNumber();
             $now = now();
@@ -110,12 +137,47 @@ class OrderPlacementService
             $notes = isset($customer['delivery_notes']) && trim((string) $customer['delivery_notes']) !== ''
                 ? trim((string) $customer['delivery_notes'])
                 : null;
+            $pickup = $this->settings->pickup();
+            $isCod = $paymentMethod === Order::PAYMENT_COD;
+            $customerRecord = $this->customers->forOrder([
+                'name' => $customer['customer_name'] ?? null,
+                'email' => $customer['customer_email'] ?? null,
+                'phone' => $customer['customer_phone'] ?? null,
+            ], $user);
+
+            $addressPayload = $deliveryMethod === Order::METHOD_PICKUP
+                ? [
+                    'name' => $customer['customer_name'],
+                    'phone' => $phone,
+                    'email' => $customer['customer_email'],
+                    'pickup' => true,
+                    'store' => $pickup,
+                    'line1' => $pickup['address'],
+                    'line2' => null,
+                    'area' => null,
+                    'city' => $pickup['city'],
+                    'postal_code' => null,
+                    'formatted' => trim($pickup['address'].($pickup['address'] !== '' && $pickup['city'] !== '' ? ', ' : '').$pickup['city']),
+                    'notes' => $notes,
+                ]
+                : [
+                    'name' => $customer['customer_name'],
+                    'phone' => $phone,
+                    'email' => $customer['customer_email'],
+                    'pickup' => false,
+                    ...$address->toArray(),
+                    'formatted' => $address->formatted(),
+                    'notes' => $notes,
+                ];
 
             $order = Order::query()->create([
                 'order_number' => $orderNumber,
                 'user_id' => $user?->id,
+                'customer_id' => $customerRecord->id,
                 'idempotency_key' => $idempotencyKey,
-                'status' => Order::STATUS_PENDING_PAYMENT,
+                'status' => $isCod ? Order::STATUS_PROCESSING : Order::STATUS_PENDING_PAYMENT,
+                'delivery_method' => $deliveryMethod,
+                'payment_method' => $paymentMethod,
                 'customer_name' => $customer['customer_name'],
                 'customer_email' => $customer['customer_email'],
                 'customer_phone' => $phone,
@@ -129,23 +191,32 @@ class OrderPlacementService
                 'delivery_eta_min' => $quote->etaMinMinutes,
                 'delivery_eta_max' => $quote->etaMaxMinutes,
                 'delivery_quote_expires_at' => $quote->expiresAt,
-                'delivery_address' => [
-                    'name' => $customer['customer_name'],
-                    'phone' => $phone,
-                    'email' => $customer['customer_email'],
-                    ...$address->toArray(),
-                    'formatted' => $address->formatted(),
-                    'notes' => $notes,
-                ],
+                'delivery_address' => $addressPayload,
                 'delivery_quote' => [
                     ...$quote->toArray(),
-                    'pickup' => $this->settings->pickup(),
+                    'pickup' => $pickup,
                 ],
-                'stock_reserved_until' => $now->copy()->addMinutes(max(1, (int) config('storefront.checkout.reservation_minutes', 30))),
+                'stock_reserved_until' => $isCod
+                    ? null
+                    : $now->copy()->addMinutes(max(1, (int) config('storefront.checkout.reservation_minutes', 30))),
+                'stock_confirmed_at' => $isCod ? $now : null,
                 'placed_at' => $now,
             ]);
 
-            $this->lifecycle->recordPlacement($order);
+            $this->lifecycle->recordPlacement($order, status: $isCod ? Order::STATUS_PROCESSING : Order::STATUS_PENDING_PAYMENT);
+
+            if ($isCod) {
+                Payment::query()->create([
+                    'order_id' => $order->id,
+                    'provider' => 'cod',
+                    'reference' => 'COD-'.$orderNumber,
+                    'amount' => $order->total,
+                    'currency' => $order->currency,
+                    'status' => Payment::STATUS_PENDING,
+                    'channel' => 'cash_on_delivery',
+                    'gateway_payload' => ['method' => 'cod'],
+                ]);
+            }
 
             foreach ($lines as $line) {
                 $variant = $line['variant'];

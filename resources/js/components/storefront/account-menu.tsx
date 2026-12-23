@@ -8,7 +8,14 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { AuthUser } from '@/types';
 import { Link, router } from '@inertiajs/react';
-import { LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
+import {
+    LayoutDashboard,
+    LogOut,
+    MapPin,
+    Package,
+    ShieldCheck,
+    UserRound,
+} from 'lucide-react';
 
 function initialsOf(name: string): string {
     return name
@@ -33,10 +40,15 @@ export function AccountMenu({ user }: { user: AuthUser | null }) {
             <DropdownMenuTrigger asChild>
                 <button
                     type="button"
-                    className="vc-account-btn focus-visible:outline-offset-4"
+                    className="vc-account-btn vc-account-btn--named focus-visible:outline-offset-4"
                     aria-label={`Account menu for ${user.name}`}
                 >
-                    {initialsOf(user.name)}
+                    <span className="vc-account-avatar" aria-hidden="true">
+                        {initialsOf(user.name)}
+                    </span>
+                    <span className="vc-account-name">
+                        {user.name.split(/\s+/)[0] || 'Profile'}
+                    </span>
                 </button>
             </DropdownMenuTrigger>
 
@@ -52,15 +64,33 @@ export function AccountMenu({ user }: { user: AuthUser | null }) {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                     <Link href="/account">
+                        <UserRound aria-hidden="true" />
+                        Profile
+                    </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                    <Link href="/account/orders">
+                        <Package aria-hidden="true" />
+                        My orders
+                    </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                    <Link href="/track">
+                        <MapPin aria-hidden="true" />
+                        Track an order
+                    </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                    <Link href="/account/addresses">
                         <LayoutDashboard aria-hidden="true" />
-                        Account overview
+                        Saved addresses
                     </Link>
                 </DropdownMenuItem>
                 {isStaff && (
                     <DropdownMenuItem asChild>
                         <Link href="/admin">
                             <ShieldCheck aria-hidden="true" />
-                            Admin console
+                            Admin dashboard
                         </Link>
                     </DropdownMenuItem>
                 )}

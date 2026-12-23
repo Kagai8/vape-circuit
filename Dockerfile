@@ -33,7 +33,7 @@ WORKDIR /app
 
 # Manifests first, so dependency layers stay cached when only app code changes.
 COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-autoloader --no-scripts --no-interaction --prefer-dist
+RUN composer install --no-dev --no-autoloader --no-scripts --no-interaction --prefer-dist --no-progress
 
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund

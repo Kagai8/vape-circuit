@@ -55,7 +55,6 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::verifyEmailView(fn (Request $request) => Inertia::render('auth/verify-email', [
             'status' => $request->session()->get('status'),
             'email' => $request->user()?->email,
-            'devMailboxUrl' => app()->environment('local') ? 'http://localhost:8027' : null,
         ]));
 
         Fortify::confirmPasswordView(fn (Request $request) => Inertia::render('auth/confirm-password', [

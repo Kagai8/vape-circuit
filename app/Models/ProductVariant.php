@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'price',
     'compare_at_price',
     'stock',
+    'low_stock_threshold',
     'is_active',
     'option_signature',
     'position',
@@ -32,6 +33,7 @@ class ProductVariant extends Model
             'price' => 'decimal:2',
             'compare_at_price' => 'decimal:2',
             'stock' => 'integer',
+            'low_stock_threshold' => 'integer',
             'is_active' => 'boolean',
             'position' => 'integer',
         ];
@@ -66,6 +68,11 @@ class ProductVariant extends Model
     public function stockMovements(): HasMany
     {
         return $this->hasMany(StockMovement::class)->latest('id');
+    }
+
+    public function isLowStock(): bool
+    {
+        return $this->is_active && (int) $this->stock <= max(0, (int) ($this->low_stock_threshold ?? 5));
     }
 
     public function inStock(): bool
