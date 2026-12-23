@@ -63,7 +63,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         unzip curl \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j"$(nproc)" pdo_pgsql mbstring exif pcntl bcmath gd zip opcache \
-    && a2enmod rewrite headers \
+    && (a2dismod mpm_event || true) \
+    && (a2dismod mpm_worker || true) \
+    && a2enmod mpm_prefork rewrite headers \
     && rm -rf /var/lib/apt/lists/*
 
 # PHP limits sized for catalogue image uploads and CSV product imports.
