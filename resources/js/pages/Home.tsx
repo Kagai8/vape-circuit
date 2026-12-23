@@ -559,41 +559,6 @@ const lanes = [
     },
 ];
 
-const shelfPreview: FeaturedProduct[] = [
-    {
-        tag: 'E-liquid',
-        name: 'Fruit & menthol',
-        price: 'Soon',
-        subtitle: 'Nic salts · first drop',
-        image: '/images/storefront/by-eliquidshop.jpg',
-        imageAlt: 'Wall of e-liquid bottles',
-    },
-    {
-        tag: 'Device',
-        name: 'Pods & pens',
-        price: 'Soon',
-        subtitle: 'Refillable · USB-C',
-        image: '/images/storefront/cc0-5.jpg',
-        imageAlt: 'Slim vape pens and bottles',
-    },
-    {
-        tag: 'Starter kit',
-        name: 'Week-one kits',
-        price: 'Soon',
-        subtitle: 'Device · pods · charger',
-        image: '/images/storefront/by-product1.jpg',
-        imageAlt: 'Hand holding a vape',
-    },
-    {
-        tag: 'Accessory',
-        name: 'Coils & cases',
-        price: 'Soon',
-        subtitle: 'The good bits',
-        image: '/images/storefront/by-rda.jpg',
-        imageAlt: 'Rebuildable atomizer close-up',
-    },
-];
-
 const STATIC_IMAGE_SIZES: Record<string, [number, number]> = {
     '/images/storefront/by-eliquidshop.jpg': [1024, 683],
     '/images/storefront/by-equipment.jpg': [1024, 768],
@@ -974,20 +939,18 @@ export default function Home({
             imageAlt: item.image_alt ?? item.title ?? 'Product',
             href: item.href ?? '/shop',
         }));
+        if (configured.length === 0 && featured.length === 0) {
+            return null;
+        }
         const products: FeaturedProduct[] =
-            configured.length > 0
-                ? configured
-                : featured.length > 0
-                  ? featured
-                  : shelfPreview;
-        const isPreview = configured.length === 0 && featured.length === 0;
+            configured.length > 0 ? configured : featured;
         const ctaHref = section.cta_href ?? '/shop';
         const ctaLabel = section.cta_label ?? 'Shop more';
         const footCopy =
-            section.subtitle ??
-            (isPreview
-                ? 'A taste of what’s coming — the first shelf lands soon.'
-                : 'Fresh picks from the shelf, ready for checkout.');
+            section.subtitle &&
+            !section.subtitle.startsWith('A taste of what’s coming')
+                ? section.subtitle
+                : 'Fresh picks from the shelf, ready for checkout.';
 
         return (
             <section
@@ -1024,8 +987,7 @@ export default function Home({
                 </div>
                 <div className="vc-strip-grid vc-strip-carousel" ref={featuredTrackRef}>
                     {products.map((product, productIndex) => {
-                        const href =
-                            product.href ?? (isPreview ? '/shop' : '/shop');
+                        const href = product.href ?? '/shop';
                         const content = (
                             <>
                                 <div className="vc-ph">
