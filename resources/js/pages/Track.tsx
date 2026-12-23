@@ -130,7 +130,13 @@ export default function Track({ mode, search, error, result }: TrackProps) {
                         </p>
                     </div>
 
-                    <div className="vc-track-layout">
+                    <div
+                        className={
+                            result
+                                ? 'vc-track-layout'
+                                : 'vc-track-layout is-empty'
+                        }
+                    >
                         <form
                             className="vc-checkout-card vc-track-form"
                             onSubmit={submit}

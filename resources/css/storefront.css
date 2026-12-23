@@ -38,7 +38,8 @@
     text-transform: uppercase;
 }
 
-.vc-wrap {
+.vc-wrap,
+.vc-shell {
     max-width: 1320px;
     margin: 0 auto;
     padding: 0 40px;
@@ -1203,6 +1204,7 @@ a.vc-val:hover {
 
 @media (max-width: 900px) {
     .vc-wrap,
+    .vc-shell,
     .vc-nav-in {
         padding-left: 20px;
         padding-right: 20px;
@@ -4604,7 +4606,8 @@ a.vc-order-item-name:hover {
     margin-top: 12px;
 }
 
-.vc-page-head .vc-cart-head-sub {
+.vc-page-head .vc-cart-head-sub,
+.vc-page-head > p {
     margin-top: 16px;
     max-width: 640px;
 }
@@ -5516,10 +5519,16 @@ a.vc-order-item-name:hover {
 /* Order tracking */
 
 .vc-track-layout {
+    margin-top: 34px;
     display: grid;
     grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
     gap: 20px;
     align-items: start;
+}
+
+.vc-track-layout.is-empty {
+    grid-template-columns: minmax(0, 460px);
+    justify-content: center;
 }
 
 .vc-track-form {
@@ -5757,7 +5766,8 @@ a.vc-order-item-name:hover {
 }
 
 @media (max-width: 860px) {
-    .vc-track-layout {
+    .vc-track-layout,
+    .vc-track-layout.is-empty {
         grid-template-columns: minmax(0, 1fr);
     }
 }
