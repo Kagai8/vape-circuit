@@ -21,6 +21,7 @@
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.9",
         "phpoffice/phpspreadsheet": "^5.13",
+        "resend/resend-php": "^1.23",
         "spatie/laravel-permission": "^8.6"
     },
     "require-dev": {
