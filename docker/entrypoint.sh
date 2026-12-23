@@ -146,5 +146,15 @@ fi
 # Files created above are root-owned; hand storage back to Apache.
 chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
 
+# Apache refuses to start (AH00534) if more than one MPM is enabled. Some base
+# images enable mpm_event alongside mpm_prefork, so enforce a single MPM here.
+for mpm in /etc/apache2/mods-enabled/mpm_*.load /etc/apache2/mods-enabled/mpm_*.conf; do
+    case "$mpm" in
+        */mpm_prefork.load|*/mpm_prefork.conf) ;;
+        *) rm -f "$mpm" ;;
+    esac
+done
+a2enmod mpm_prefork >/dev/null 2>&1 || true
+
 echo "[entrypoint] Ready. Starting: $*"
 exec "$@"
