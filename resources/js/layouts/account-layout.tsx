@@ -9,6 +9,7 @@ import {
     LogOut,
     MapPin,
     PackageSearch,
+    ShieldCheck,
     UserRound,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -71,6 +72,9 @@ export default function AccountLayout({
 }: AccountLayoutProps) {
     const { auth } = usePage<SharedPageProps>().props;
     const user = auth?.user ?? null;
+    const isStaff = (user?.roles ?? []).some((role) =>
+        ['admin', 'staff'].includes(role),
+    );
 
     const navLinkClass = (isActive: boolean) =>
         [
@@ -149,6 +153,18 @@ export default function AccountLayout({
                                     </Link>
                                 );
                             })}
+                            {isStaff && (
+                                <Link
+                                    href="/admin"
+                                    className={navLinkClass(false)}
+                                >
+                                    <ShieldCheck
+                                        aria-hidden="true"
+                                        className="size-4 shrink-0"
+                                    />
+                                    Admin Panel
+                                </Link>
+                            )}
                             <div className="hidden border-t border-line px-1 pt-2 lg:block">
                                 <Button
                                     variant="ghost"
