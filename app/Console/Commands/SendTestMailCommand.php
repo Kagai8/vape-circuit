@@ -25,7 +25,7 @@ class SendTestMailCommand extends Command
         }
 
         if ($this->option('sync')) {
-            Mail::to($email)->send(new SmokeTestMail);
+            Mail::to($email)->sendNow(new SmokeTestMail);
             $this->info("Sent test email to {$email}.");
 
             return self::SUCCESS;
