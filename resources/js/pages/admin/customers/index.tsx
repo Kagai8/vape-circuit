@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -42,10 +42,14 @@ export default function CustomersIndex({
     filters,
 }: CustomersIndexProps) {
     const [q, setQ] = useState(filters.q ?? '');
+    const perPage = perPageParam(customers.per_page);
 
     const apply = (event?: FormEvent) => {
         event?.preventDefault();
-        router.get('/admin/customers', q.trim() !== '' ? { q: q.trim() } : {}, {
+        const query: Record<string, string> = {};
+        if (q.trim() !== '') query.q = q.trim();
+        if (perPage !== null) query.per_page = perPage;
+        router.get('/admin/customers', query, {
             preserveState: true,
             preserveScroll: true,
             replace: true,
@@ -93,7 +97,9 @@ export default function CustomersIndex({
                                 setQ('');
                                 router.get(
                                     '/admin/customers',
-                                    {},
+                                    perPage !== null
+                                        ? { per_page: perPage }
+                                        : {},
                                     {
                                         replace: true,
                                     },
@@ -291,6 +297,8 @@ export default function CustomersIndex({
                 <Pagination
                     currentPage={customers.current_page}
                     lastPage={customers.last_page}
+                    perPage={customers.per_page}
+                    total={customers.total}
                     hrefForPage={(page) => {
                         const params = new URLSearchParams();
                         if (filters.q) {

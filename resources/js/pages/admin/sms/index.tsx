@@ -1046,12 +1046,14 @@ export default function SmsIndex({
                                     </Table>
                                 )}
                             </CardContent>
-                            {campaigns.last_page > 1 && (
+                            {campaigns.total > 0 && (
                                 <CardFooter>
                                     <Pagination
                                         className="w-full"
                                         currentPage={campaigns.current_page}
                                         lastPage={campaigns.last_page}
+                                        perPage={campaigns.per_page}
+                                        total={campaigns.total}
                                         hrefForPage={(page) =>
                                             page === 1
                                                 ? '/admin/sms'

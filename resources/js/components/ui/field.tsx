@@ -27,9 +27,12 @@ export function Field({
     const errorId = htmlFor ? `${htmlFor}-error` : undefined;
 
     return (
-        <div data-slot="field" className={cn('grid gap-2', className)}>
+        <div
+            data-slot="field"
+            className={cn('grid content-start gap-2', className)}
+        >
             {(label || optional) && (
-                <div className="flex items-baseline justify-between gap-3">
+                <div className="flex min-h-4 items-center justify-between gap-2">
                     {label ? (
                         <Label htmlFor={htmlFor}>
                             {label}
@@ -46,7 +49,7 @@ export function Field({
                         <span />
                     )}
                     {optional && (
-                        <span className="text-xs font-medium text-muted">
+                        <span className="shrink-0 text-xs leading-none font-medium text-muted">
                             Optional
                         </span>
                     )}

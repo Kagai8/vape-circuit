@@ -7,6 +7,7 @@ use App\Jobs\ProcessProductImport;
 use App\Models\ProductImport;
 use App\Services\Catalogue\CatalogueImportService;
 use App\Services\Catalogue\ProductCsvParser;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -23,7 +24,7 @@ class ImportController extends Controller
         $imports = ProductImport::query()
             ->with('user:id,name')
             ->orderByDesc('id')
-            ->paginate(12)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString()
             ->through(fn (ProductImport $import): array => $this->importRow($import));
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AdminActivityLog;
+use App\Support\TablePagination;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -30,7 +31,7 @@ class ActivityController extends Controller
             })
             ->when($filters['action'] !== '', fn ($query) => $query->where('action', $filters['action']))
             ->orderByDesc('id')
-            ->paginate(30)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString()
             ->through(fn (AdminActivityLog $log): array => [
                 'id' => $log->id,

@@ -12,6 +12,7 @@ use App\Services\Settings\StoreSettings;
 use App\Services\Sms\SmsCampaignService;
 use App\Services\Sms\SmsPhone;
 use App\Services\Sms\SmsService;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -22,7 +23,7 @@ use Inertia\Response;
 
 class SmsController extends Controller
 {
-    public function index(StoreSettings $settings, SmsCampaignService $campaigns): Response
+    public function index(Request $request, StoreSettings $settings, SmsCampaignService $campaigns): Response
     {
         $customersCount = count($campaigns->customerRecipients());
 
@@ -69,7 +70,7 @@ class SmsController extends Controller
             ])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->paginate(10)
+            ->paginate(TablePagination::resolve($request, 10))
             ->withQueryString()
             ->through(fn (SmsCampaign $campaign): array => $this->campaignPayload($campaign));
 
@@ -145,7 +146,7 @@ class SmsController extends Controller
                 : "SMS campaign “{$campaign->title}” queued for {$campaign->total_recipients} recipient".($campaign->total_recipients === 1 ? '' : 's').'.');
     }
 
-    public function show(SmsCampaign $campaign, StoreSettings $settings): Response
+    public function show(Request $request, SmsCampaign $campaign, StoreSettings $settings): Response
     {
         $campaign->loadCount([
             'messages as queued_count' => fn ($query) => $query->where('status', SmsMessage::STATUS_QUEUED),
@@ -153,7 +154,7 @@ class SmsController extends Controller
 
         $messages = $campaign->messages()
             ->orderBy('id')
-            ->paginate(50)
+            ->paginate(TablePagination::resolve($request, 50))
             ->withQueryString()
             ->through(fn (SmsMessage $message): array => [
                 'id' => $message->id,

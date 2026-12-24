@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Page;
 use App\Services\Catalogue\CatalogueSeo;
 use App\Services\Content\ContentService;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -28,7 +29,7 @@ class PageController extends Controller
             })
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
-            ->paginate(20)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString()
             ->through(fn (Page $page): array => [
                 'id' => $page->id,

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Orders\OrderCommunicationService;
 use App\Support\Kes;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -42,7 +43,7 @@ class CustomerController extends Controller
             )
             ->groupByRaw('lower(customer_email)')
             ->orderByRaw('max(coalesce(placed_at, created_at)) desc')
-            ->paginate(20)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString();
 
         $emails = $rows->getCollection()

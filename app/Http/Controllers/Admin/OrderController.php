@@ -22,6 +22,7 @@ use App\Services\Payments\PaymentService;
 use App\Services\Settings\StoreSettings;
 use App\Services\Sms\OrderSmsNotifier;
 use App\Support\Kes;
+use App\Support\TablePagination;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -109,7 +110,7 @@ class OrderController extends Controller
         $orders = $query
             ->orderByDesc('placed_at')
             ->orderByDesc('id')
-            ->paginate(20)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString()
             ->through(function (Order $order): array {
                 $quote = is_array($order->delivery_quote) ? $order->delivery_quote : [];

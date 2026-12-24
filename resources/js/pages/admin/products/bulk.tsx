@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -60,6 +60,7 @@ export default function BulkProducts({
     update_url,
 }: BulkProductsProps) {
     const [q, setQ] = useState(filters.q ?? '');
+    const perPage = perPageParam(variants.per_page);
     const [drafts, setDrafts] = useState<Record<number, DraftRow>>(() =>
         Object.fromEntries(
             variants.data.map((variant) => [
@@ -121,6 +122,9 @@ export default function BulkProducts({
         }
         if (nextStock !== '') {
             params.stock = nextStock;
+        }
+        if (perPage !== null) {
+            params.per_page = perPage;
         }
 
         router.get('/admin/products/bulk', params, {
@@ -283,7 +287,9 @@ export default function BulkProducts({
                                 setQ('');
                                 router.get(
                                     '/admin/products/bulk',
-                                    {},
+                                    perPage !== null
+                                        ? { per_page: perPage }
+                                        : {},
                                     {
                                         replace: true,
                                     },
@@ -663,6 +669,8 @@ export default function BulkProducts({
                             <Pagination
                                 currentPage={variants.current_page}
                                 lastPage={variants.last_page}
+                                perPage={variants.per_page}
+                                total={variants.total}
                                 hrefForPage={pageHref}
                             />
                         </div>

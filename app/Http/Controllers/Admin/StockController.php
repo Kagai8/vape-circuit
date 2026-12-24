@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
 use App\Support\Kes;
+use App\Support\TablePagination;
 use App\Services\Audit\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,7 +56,7 @@ class StockController extends Controller
             ->orderBy('product_id')
             ->orderBy('position')
             ->orderBy('id')
-            ->paginate(25)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString()
             ->through(fn (ProductVariant $variant): array => [
                 'id' => $variant->id,
@@ -116,6 +117,12 @@ class StockController extends Controller
         $validated = $request->validate([
             'delta' => ['required', 'integer', 'not_in:0', 'min:-1000000', 'max:1000000'],
             'note' => ['nullable', 'string', 'max:255'],
+        ], [
+            'delta.required' => 'Enter how many units to add (e.g. 12) or remove (e.g. -2).',
+            'delta.integer' => 'Enter a whole number of units.',
+            'delta.not_in' => 'Enter a non-zero change, like 12 or -2.',
+            'delta.min' => 'You can change stock by up to 1,000,000 units at a time.',
+            'delta.max' => 'You can change stock by up to 1,000,000 units at a time.',
         ]);
 
         $newStock = DB::transaction(function () use ($variant, $validated, $request): int {

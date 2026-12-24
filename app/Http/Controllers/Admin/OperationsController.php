@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Services\Audit\AuditLogger;
 use App\Services\Operations\BackupStatusService;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -21,7 +22,7 @@ class OperationsController extends Controller
         $failedJobs = DB::table('failed_jobs')
             ->orderByDesc('failed_at')
             ->orderByDesc('id')
-            ->paginate(15)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString()
             ->through(function ($job): array {
                 $payload = json_decode((string) $job->payload, true);

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -61,6 +61,7 @@ export default function EnquiriesIndex({
 }: EnquiriesIndexProps) {
     const [q, setQ] = useState(filters.q ?? '');
     const activeStatus = filters.status ?? '';
+    const perPage = perPageParam(enquiries.per_page);
 
     const apply = (event?: FormEvent) => {
         event?.preventDefault();
@@ -72,6 +73,10 @@ export default function EnquiriesIndex({
 
         if (activeStatus !== '') {
             query.status = activeStatus;
+        }
+
+        if (perPage !== null) {
+            query.per_page = perPage;
         }
 
         router.get('/admin/enquiries', query, {
@@ -90,6 +95,10 @@ export default function EnquiriesIndex({
 
         if (status !== '') {
             query.status = status;
+        }
+
+        if (perPage !== null) {
+            query.per_page = perPage;
         }
 
         return `/admin/enquiries${Object.keys(query).length ? `?${new URLSearchParams(query).toString()}` : ''}`;
@@ -173,9 +182,14 @@ export default function EnquiriesIndex({
                                     setQ('');
                                     router.get(
                                         '/admin/enquiries',
-                                        activeStatus
-                                            ? { status: activeStatus }
-                                            : {},
+                                        {
+                                            ...(activeStatus
+                                                ? { status: activeStatus }
+                                                : {}),
+                                            ...(perPage !== null
+                                                ? { per_page: perPage }
+                                                : {}),
+                                        },
                                         {
                                             preserveState: true,
                                             preserveScroll: true,
@@ -286,6 +300,8 @@ export default function EnquiriesIndex({
                 <Pagination
                     currentPage={enquiries.current_page}
                     lastPage={enquiries.last_page}
+                    perPage={enquiries.per_page}
+                    total={enquiries.total}
                     hrefForPage={(page) => {
                         const query: Record<string, string> = {
                             page: String(page),

@@ -8,6 +8,7 @@ use App\Models\OrderItem;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
 use App\Services\Audit\AuditLogger;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +44,7 @@ class ProductBulkController extends Controller
             ->orderBy('product_id')
             ->orderBy('position')
             ->orderBy('id')
-            ->paginate(30)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString();
 
         $reserved = $this->reservedByVariant($variants->getCollection()->pluck('id')->all());

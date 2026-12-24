@@ -12,7 +12,7 @@ import {
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { FileUpload } from '@/components/ui/file-upload';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -127,6 +127,7 @@ export default function ImportsIndex({
     template_url,
 }: ImportsIndexProps) {
     const [uploadError, setUploadError] = useState<string | null>(null);
+    const perPage = perPageParam(imports.per_page);
 
     const form = useForm<{ file: File | null; mode: string }>({
         file: null,
@@ -489,7 +490,20 @@ export default function ImportsIndex({
                                                         size="sm"
                                                     >
                                                         <Link
-                                                            href={`/admin/imports?import=${row.id}`}
+                                                            href={`/admin/imports?${new URLSearchParams(
+                                                                {
+                                                                    import: String(
+                                                                        row.id,
+                                                                    ),
+                                                                    ...(perPage !==
+                                                                    null
+                                                                        ? {
+                                                                              per_page:
+                                                                                  perPage,
+                                                                          }
+                                                                        : {}),
+                                                                },
+                                                            ).toString()}`}
                                                             preserveScroll
                                                         >
                                                             View
@@ -505,6 +519,8 @@ export default function ImportsIndex({
                                 <Pagination
                                     currentPage={imports.current_page}
                                     lastPage={imports.last_page}
+                                    perPage={imports.per_page}
+                                    total={imports.total}
                                     hrefForPage={(page) =>
                                         imports.links[page]?.url ??
                                         `/admin/imports?page=${page}`

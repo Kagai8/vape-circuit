@@ -366,6 +366,8 @@ export default function OperationsIndex({
                         <Pagination
                             currentPage={failedJobs.current_page}
                             lastPage={failedJobs.last_page}
+                            perPage={failedJobs.per_page}
+                            total={failedJobs.total}
                             hrefForPage={(page) =>
                                 `/admin/operations?page=${page}`
                             }

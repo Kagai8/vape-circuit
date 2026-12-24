@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,7 @@ class StaffController extends Controller
         $staff = $query
             ->orderBy('name')
             ->orderBy('id')
-            ->paginate(15)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString()
             ->through(fn (User $user): array => [
                 'id' => $user->id,

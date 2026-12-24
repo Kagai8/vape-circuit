@@ -16,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import AdminLayout from '@/layouts/admin-layout';
 import type { ProductImagePayload } from '@/types/catalogue';
 import { Link, useForm } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 interface CategoryPayload {
     id: number;
@@ -73,6 +73,22 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
         remove_image: false,
         image: null,
     });
+
+    const selectedImage = form.data.image;
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (selectedImage === null) {
+            setPreviewUrl(null);
+
+            return;
+        }
+
+        const objectUrl = URL.createObjectURL(selectedImage);
+        setPreviewUrl(objectUrl);
+
+        return () => URL.revokeObjectURL(objectUrl);
+    }, [selectedImage]);
 
     const errors = form.errors as Record<string, string | undefined>;
     const errorSummary = Array.from(
@@ -286,6 +302,33 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="grid grid-cols-1 gap-4">
+                                {selectedImage !== null &&
+                                    previewUrl !== null && (
+                                        <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface-subtle/50 p-3">
+                                            <div className="aspect-[4/3] w-40 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-subtle">
+                                                <img
+                                                    src={previewUrl}
+                                                    alt={`Preview of ${selectedImage.name}`}
+                                                    className="block h-full w-full object-cover"
+                                                />
+                                            </div>
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-sm font-semibold text-ink">
+                                                    New image preview
+                                                </p>
+                                                <p className="mt-0.5 truncate text-xs text-muted">
+                                                    {selectedImage.name}
+                                                </p>
+                                                <p className="mt-1 text-xs leading-relaxed text-muted">
+                                                    Save the category to{' '}
+                                                    {hasCurrentImage
+                                                        ? 'replace the current image with this one.'
+                                                        : 'use this image.'}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
+
                                 {hasCurrentImage && category?.image && (
                                     <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface-subtle/50 p-3">
                                         <div className="aspect-[4/3] w-32 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-subtle">
@@ -296,9 +339,10 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                                             />
                                         </div>
                                         <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
-                                            Current image. Upload a new file to
-                                            replace it, or tick the box below to
-                                            remove it.
+                                            Current image.{' '}
+                                            {selectedImage === null
+                                                ? 'Upload a new file to replace it, or tick the box below to remove it.'
+                                                : 'It stays live until you save the new image above.'}
                                         </p>
                                     </div>
                                 )}
@@ -372,8 +416,11 @@ export default function CategoryForm({ category, parents }: CategoryFormProps) {
                             <CardHeader>
                                 <CardTitle>Search and social</CardTitle>
                                 <CardDescription>
-                                    Meta tags and Open Graph copy for search
-                                    engines and link previews.
+                                    Controls how this category appears in Google
+                                    results and when its link is shared on
+                                    WhatsApp, Facebook or X. Leave both blank to
+                                    use the category name and description
+                                    automatically.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="grid grid-cols-1 gap-4">

@@ -354,11 +354,13 @@ export default function SmsShow({
                             </TableBody>
                         </Table>
                     </CardContent>
-                    {messages.last_page > 1 && (
+                    {messages.total > 0 && (
                         <div className="border-t border-line px-5 py-4 sm:px-6">
                             <Pagination
                                 currentPage={messages.current_page}
                                 lastPage={messages.last_page}
+                                perPage={messages.per_page}
+                                total={messages.total}
                                 hrefForPage={(page) =>
                                     page === 1
                                         ? campaign.url

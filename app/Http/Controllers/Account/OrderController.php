@@ -12,6 +12,7 @@ use App\Services\Checkout\OrderReservationService;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\Settings\StoreSettings;
 use App\Support\Kes;
+use App\Support\TablePagination;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
@@ -34,7 +35,7 @@ class OrderController extends Controller
             ->withCount('items')
             ->orderByDesc('placed_at')
             ->orderByDesc('id')
-            ->paginate(10)
+            ->paginate(TablePagination::resolve($request, 10))
             ->withQueryString()
             ->through(fn (Order $order): array => [
                 'order_number' => $order->order_number,

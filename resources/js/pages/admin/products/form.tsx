@@ -37,7 +37,7 @@ import {
     Wand2,
     X,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 interface CategoryChild {
     id: number;
@@ -126,6 +126,26 @@ interface VariantRow {
     options: Record<number, string>;
 }
 
+interface ServerVariantState {
+    stock: string;
+    low_stock_threshold: string;
+    is_active: boolean;
+}
+
+const snapshotVariants = (
+    items: ProductVariantPayload[],
+): Map<number, ServerVariantState> =>
+    new Map<number, ServerVariantState>(
+        items.map((variant): [number, ServerVariantState] => [
+            variant.id,
+            {
+                stock: String(variant.stock),
+                low_stock_threshold: String(variant.low_stock_threshold ?? 5),
+                is_active: variant.is_active,
+            },
+        ]),
+    );
+
 const selectClass =
     'h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink transition-colors focus-visible:border-electric-500 focus-visible:ring-4 focus-visible:ring-electric-500/12 focus-visible:outline-none';
 
@@ -154,6 +174,97 @@ const parseValues = (text: string): string[] => {
 
     return values;
 };
+
+function OptionValuesInput({
+    id,
+    valuesText,
+    placeholder,
+    onChange,
+}: {
+    id: string;
+    valuesText: string;
+    placeholder?: string;
+    onChange: (valuesText: string) => void;
+}) {
+    const values = parseValues(valuesText);
+    const [draft, setDraft] = useState('');
+
+    const commit = (raw: string) => {
+        const parts = parseValues(raw);
+
+        if (parts.length === 0) {
+            setDraft('');
+
+            return;
+        }
+
+        onChange(parseValues([...values, ...parts].join(', ')).join(', '));
+        setDraft('');
+    };
+
+    const removeValue = (target: string) => {
+        onChange(
+            values
+                .filter((value) => value.toLowerCase() !== target.toLowerCase())
+                .join(', '),
+        );
+    };
+
+    return (
+        <div className="flex min-h-11 w-full flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 py-2 shadow-[inset_0_1px_2px_rgba(11,30,53,0.03)] transition-[border-color,box-shadow] duration-200 focus-within:border-electric-500 focus-within:ring-4 focus-within:ring-electric-500/12">
+            {values.map((value) => (
+                <span
+                    key={value}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full bg-electric-50 py-1 pr-1 pl-2.5 text-xs font-semibold text-electric-700 ring-1 ring-electric-100"
+                >
+                    <span className="max-w-[180px] truncate">{value}</span>
+                    <button
+                        type="button"
+                        onClick={() => removeValue(value)}
+                        aria-label={`Remove ${value}`}
+                        className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-electric-600 transition-colors hover:bg-electric-100 hover:text-electric-800"
+                    >
+                        <X aria-hidden="true" className="size-3" />
+                    </button>
+                </span>
+            ))}
+            <input
+                id={id}
+                value={draft}
+                placeholder={
+                    values.length === 0 ? placeholder : 'Add another value…'
+                }
+                className="h-7 min-w-[8.5rem] flex-1 bg-transparent px-1 text-sm text-ink placeholder:text-muted/65 focus:outline-none"
+                onChange={(event) => {
+                    const next = event.target.value;
+
+                    if (/[\n,]/.test(next)) {
+                        commit(next);
+                    } else {
+                        setDraft(next);
+                    }
+                }}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        commit(draft);
+                    } else if (
+                        event.key === 'Backspace' &&
+                        draft === '' &&
+                        values.length > 0
+                    ) {
+                        removeValue(values[values.length - 1]);
+                    }
+                }}
+                onBlur={() => {
+                    if (draft.trim() !== '') {
+                        commit(draft);
+                    }
+                }}
+            />
+        </div>
+    );
+}
 
 const sanitizeSkuPart = (value: string): string =>
     value
@@ -404,6 +515,73 @@ export default function ProductForm({
         ),
     );
 
+    const variantsRef = useRef(variants);
+    variantsRef.current = variants;
+    const serverVariantsRef = useRef(snapshotVariants(product?.variants ?? []));
+
+    // Stock adjustments saved below reload the product prop. Adopt those new
+    // server values unless the field has an unsaved local edit, so a later
+    // "Save product" never overwrites fresh stock with stale numbers.
+    useEffect(() => {
+        if (product === null) {
+            return;
+        }
+
+        const previous = serverVariantsRef.current;
+        const nextSnapshot = snapshotVariants(product.variants);
+        let changed = false;
+
+        const updated = variantsRef.current.map((variant) => {
+            if (variant.id === null) {
+                return variant;
+            }
+
+            const server = nextSnapshot.get(variant.id);
+
+            if (!server) {
+                return variant;
+            }
+
+            const before = previous.get(variant.id);
+            const nextStock =
+                before === undefined || variant.stock === before.stock
+                    ? server.stock
+                    : variant.stock;
+            const nextThreshold =
+                before === undefined ||
+                variant.low_stock_threshold === before.low_stock_threshold
+                    ? server.low_stock_threshold
+                    : variant.low_stock_threshold;
+            const nextActive =
+                before === undefined || variant.is_active === before.is_active
+                    ? server.is_active
+                    : variant.is_active;
+
+            if (
+                nextStock === variant.stock &&
+                nextThreshold === variant.low_stock_threshold &&
+                nextActive === variant.is_active
+            ) {
+                return variant;
+            }
+
+            changed = true;
+
+            return {
+                ...variant,
+                stock: nextStock,
+                low_stock_threshold: nextThreshold,
+                is_active: nextActive,
+            };
+        });
+
+        serverVariantsRef.current = nextSnapshot;
+
+        if (changed) {
+            setVariants(updated);
+        }
+    }, [product]);
+
     const skuPrefix = (): string => {
         const source =
             slugify(form.data.slug) || slugify(form.data.name) || 'vc';
@@ -527,7 +705,7 @@ export default function ProductForm({
 
         form.transform(() => ({
             name: form.data.name,
-            slug: form.data.slug.trim(),
+            slug: product !== null ? form.data.slug.trim() : '',
             category_id: form.data.category_id,
             short_description: form.data.short_description,
             description: form.data.description,
@@ -565,7 +743,6 @@ export default function ProductForm({
         }));
 
         const options = {
-            preserveScroll: true,
             preserveState: false,
         };
 
@@ -639,25 +816,27 @@ export default function ProductForm({
                                         <Field
                                             label="Slug"
                                             htmlFor="product-slug"
-                                            optional
                                             error={errors.slug}
                                             hint={
                                                 product !== null
-                                                    ? 'Changing the slug creates an automatic 301 redirect. Leave blank to regenerate from the name.'
-                                                    : 'Leave blank to generate from the name.'
+                                                    ? 'The URL is locked after creation so shared links keep working. It was generated from the product name.'
+                                                    : 'Generated automatically from the product name when you save.'
                                             }
                                         >
                                             <Input
                                                 id="product-slug"
-                                                value={form.data.slug}
-                                                maxLength={190}
-                                                onChange={(event) =>
-                                                    form.setData(
-                                                        'slug',
-                                                        event.target.value,
-                                                    )
+                                                value={
+                                                    product !== null
+                                                        ? form.data.slug
+                                                        : slugify(
+                                                              form.data.name,
+                                                          )
                                                 }
-                                                placeholder="nebula-pod-kit"
+                                                readOnly
+                                                aria-readonly="true"
+                                                tabIndex={-1}
+                                                placeholder="Generated from the name"
+                                                className="cursor-default border-line bg-surface-subtle text-ink-soft focus-visible:border-line focus-visible:ring-0"
                                             />
                                         </Field>
                                     </div>
@@ -862,27 +1041,26 @@ export default function ProductForm({
                                         <p className="text-[13px] leading-relaxed">
                                             Add a group called{' '}
                                             <strong>Strength</strong> with
-                                            values <code>10mg, 20mg</code>,
-                                            then a second group called{' '}
+                                            values <code>10mg, 20mg</code>, then
+                                            a second group called{' '}
                                             <strong>Flavour</strong> with{' '}
                                             <code>Mint, Mango</code>. Selecting{' '}
                                             <strong>Generate variants</strong>{' '}
-                                            creates four variants:
-                                            10mg / Mint, 10mg / Mango, 20mg /
-                                            Mint and 20mg / Mango. Give each
-                                            one its own SKU, price and stock.
-                                            A product with no option groups
-                                            just uses the single default
-                                            variant below.
+                                            creates four variants: 10mg / Mint,
+                                            10mg / Mango, 20mg / Mint and 20mg /
+                                            Mango. Give each one its own SKU,
+                                            price and stock. A product with no
+                                            option groups just uses the single
+                                            default variant below.
                                         </p>
                                     </Alert>
                                     {groups.length === 0 ? (
                                         <p className="rounded-2xl border border-dashed border-line-strong bg-surface-subtle/60 px-4 py-4 text-sm text-muted">
                                             No option groups yet. The product
-                                            uses a single default variant —
-                                            set its SKU, price and stock in
-                                            the row below. To sell sizes or
-                                            strengths, add an option group.
+                                            uses a single default variant — set
+                                            its SKU, price and stock in the row
+                                            below. To sell sizes or strengths,
+                                            add an option group.
                                         </p>
                                     ) : (
                                         <div className="grid grid-cols-1 gap-4">
@@ -910,7 +1088,7 @@ export default function ProductForm({
                                                             Remove
                                                         </Button>
                                                     </div>
-                                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
+                                                    <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
                                                         <Field
                                                             label="Group name"
                                                             htmlFor={`group-name-${group.key}`}
@@ -954,24 +1132,21 @@ export default function ProductForm({
                                                                     `option_groups.${groupIndex}`
                                                                 ]
                                                             }
-                                                            hint="Separate values with commas or new lines."
+                                                            hint="Type a value and press comma or Enter. Remove one with its × button."
                                                         >
-                                                            <Input
+                                                            <OptionValuesInput
                                                                 id={`group-values-${group.key}`}
-                                                                value={
+                                                                valuesText={
                                                                     group.valuesText
                                                                 }
-                                                                placeholder="10mg, 20mg, 30mg"
+                                                                placeholder="Type a value, then comma or Enter"
                                                                 onChange={(
-                                                                    event,
+                                                                    valuesText,
                                                                 ) =>
                                                                     updateGroup(
                                                                         group.key,
                                                                         {
-                                                                            valuesText:
-                                                                                event
-                                                                                    .target
-                                                                                    .value,
+                                                                            valuesText,
                                                                         },
                                                                     )
                                                                 }
@@ -1027,6 +1202,21 @@ export default function ProductForm({
                                             combinations before saving.
                                         </Alert>
                                     )}
+
+                                    <p className="text-[13px] leading-relaxed text-muted">
+                                        <span className="font-medium text-ink-soft">
+                                            Display name
+                                        </span>{' '}
+                                        is optional — leave it blank and
+                                        shoppers see the option values instead.{' '}
+                                        <span className="font-medium text-ink-soft">
+                                            Compare at
+                                        </span>{' '}
+                                        is the original price before a discount:
+                                        it shows crossed out next to the price
+                                        you charge. Leave it blank when the item
+                                        isn’t on sale.
+                                    </p>
 
                                     <div className="grid grid-cols-1 gap-3">
                                         {variants.map((variant, index) => (
@@ -1093,7 +1283,7 @@ export default function ProductForm({
                                                     )}
                                                 </div>
 
-                                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                                <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
                                                     <Field
                                                         label="SKU"
                                                         htmlFor={`variant-sku-${variant.clientKey}`}
@@ -1107,6 +1297,7 @@ export default function ProductForm({
                                                             id={`variant-sku-${variant.clientKey}`}
                                                             value={variant.sku}
                                                             maxLength={80}
+                                                            title={variant.sku}
                                                             placeholder="e.g. VC-NEB-10MG-MNT"
                                                             onChange={(event) =>
                                                                 updateVariant(
@@ -1128,7 +1319,6 @@ export default function ProductForm({
                                                             index,
                                                             'name',
                                                         )}
-                                                        hint="Optional label shown to shoppers. Leave blank to use the option values."
                                                     >
                                                         <Input
                                                             id={`variant-name-${variant.clientKey}`}
@@ -1192,6 +1382,7 @@ export default function ProductForm({
                                                             inputMode="decimal"
                                                             min="0"
                                                             step="0.01"
+                                                            placeholder="Original price"
                                                             value={
                                                                 variant.compare_at_price
                                                             }
@@ -1241,7 +1432,6 @@ export default function ProductForm({
                                                     <Field
                                                         label="Low stock alert at"
                                                         htmlFor={`variant-threshold-${variant.clientKey}`}
-                                                        optional
                                                         error={variantError(
                                                             index,
                                                             'low_stock_threshold',
@@ -1474,8 +1664,11 @@ export default function ProductForm({
                                 <CardHeader>
                                     <CardTitle>Search and social</CardTitle>
                                     <CardDescription>
-                                        Meta tags and Open Graph copy for search
-                                        engines and link previews.
+                                        Controls how this product appears in
+                                        Google results and when its link is
+                                        shared on WhatsApp, Facebook or X. Leave
+                                        both blank to use the product name and
+                                        short description automatically.
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="grid grid-cols-1 gap-4">
@@ -1599,20 +1792,19 @@ function ImageManager({ product }: { product: ProductPayload }) {
         });
     };
 
-    const uploadError = (
-        upload.errors as Record<string, string | undefined>
-    )['images'] ?? upload.errors.images;
+    const uploadError =
+        (upload.errors as Record<string, string | undefined>)['images'] ??
+        upload.errors.images;
 
     return (
         <Card>
             <CardHeader>
                 <CardTitle>Images</CardTitle>
                 <CardDescription>
-                    Upload up to 10 JPG, PNG or WebP images at once (5 MB
-                    each). WebP and JPEG derivatives are generated
-                    automatically. Pick which uploaded image should be the
-                    primary one; the first image on a new product becomes
-                    primary by default.
+                    Upload up to 10 JPG, PNG or WebP images at once (5 MB each).
+                    WebP and JPEG derivatives are generated automatically. Pick
+                    which uploaded image should be the primary one; the first
+                    image on a new product becomes primary by default.
                 </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-6">
@@ -1827,34 +2019,53 @@ function ImageRow({
                     </span>
                 </div>
 
-                <form
-                    onSubmit={saveAlt}
-                    className="flex flex-col gap-2 sm:flex-row sm:items-end"
-                >
-                    <Field
-                        className="min-w-0 flex-1"
-                        label="Alt text"
-                        htmlFor={`image-alt-${image.id}`}
-                        required
-                        error={altForm.errors.alt_text}
-                    >
-                        <Input
-                            id={`image-alt-${image.id}`}
-                            value={altForm.data.alt_text}
-                            maxLength={255}
-                            onChange={(event) =>
-                                altForm.setData('alt_text', event.target.value)
-                            }
-                        />
-                    </Field>
-                    <Button
-                        type="submit"
-                        variant="outline"
-                        size="sm"
-                        disabled={altForm.processing || !altForm.isDirty}
-                    >
-                        {altForm.processing ? 'Saving…' : 'Save alt'}
-                    </Button>
+                <form onSubmit={saveAlt} className="grid gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                        <Field
+                            className="min-w-0 flex-1"
+                            label="Alt text"
+                            htmlFor={`image-alt-${image.id}`}
+                            required
+                        >
+                            <Input
+                                id={`image-alt-${image.id}`}
+                                value={altForm.data.alt_text}
+                                maxLength={255}
+                                aria-invalid={
+                                    altForm.errors.alt_text ? true : undefined
+                                }
+                                aria-describedby={
+                                    altForm.errors.alt_text
+                                        ? `image-alt-${image.id}-error`
+                                        : undefined
+                                }
+                                onChange={(event) =>
+                                    altForm.setData(
+                                        'alt_text',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                        </Field>
+                        <Button
+                            type="submit"
+                            variant="outline"
+                            size="sm"
+                            className="sm:mt-[25px]"
+                            disabled={altForm.processing || !altForm.isDirty}
+                        >
+                            {altForm.processing ? 'Saving…' : 'Save alt'}
+                        </Button>
+                    </div>
+                    {altForm.errors.alt_text && (
+                        <p
+                            id={`image-alt-${image.id}-error`}
+                            role="alert"
+                            className="text-[13px] leading-snug font-medium text-danger-600"
+                        >
+                            {altForm.errors.alt_text}
+                        </p>
+                    )}
                 </form>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1990,12 +2201,7 @@ function StockManager({
                                 ))}
                             </select>
                         </Field>
-                        <Field
-                            label="Change"
-                            htmlFor="stock-delta"
-                            required
-                            error={error}
-                        >
+                        <Field label="Change" htmlFor="stock-delta" required>
                             <Input
                                 id="stock-delta"
                                 type="number"
@@ -2003,9 +2209,16 @@ function StockManager({
                                 inputMode="numeric"
                                 value={delta}
                                 placeholder="-2 or 12"
-                                onChange={(event) =>
-                                    setDelta(event.target.value)
+                                aria-invalid={error ? true : undefined}
+                                aria-describedby={
+                                    error ? 'stock-delta-error' : undefined
                                 }
+                                onChange={(event) => {
+                                    setDelta(event.target.value);
+                                    if (error !== null) {
+                                        setError(null);
+                                    }
+                                }}
                             />
                         </Field>
                         <Field label="Note" htmlFor="stock-note" optional>
@@ -2022,6 +2235,15 @@ function StockManager({
                         <Button type="submit" variant="secondary">
                             Apply
                         </Button>
+                        {error && (
+                            <p
+                                id="stock-delta-error"
+                                role="alert"
+                                className="text-[13px] leading-snug font-medium text-danger-600 sm:col-span-full"
+                            >
+                                {error}
+                            </p>
+                        )}
                     </form>
                 )}
 

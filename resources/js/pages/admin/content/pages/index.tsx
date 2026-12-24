@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -47,6 +47,7 @@ interface PagesIndexProps {
 
 export default function PagesIndex({ pages, filters }: PagesIndexProps) {
     const [q, setQ] = useState(filters.q ?? '');
+    const perPage = perPageParam(pages.per_page);
 
     const apply = (event?: FormEvent) => {
         event?.preventDefault();
@@ -54,6 +55,10 @@ export default function PagesIndex({ pages, filters }: PagesIndexProps) {
 
         if (q.trim() !== '') {
             query.q = q.trim();
+        }
+
+        if (perPage !== null) {
+            query.per_page = perPage;
         }
 
         router.get('/admin/content/pages', query, {
@@ -103,7 +108,9 @@ export default function PagesIndex({ pages, filters }: PagesIndexProps) {
                                     setQ('');
                                     router.get(
                                         '/admin/content/pages',
-                                        {},
+                                        perPage !== null
+                                            ? { per_page: perPage }
+                                            : {},
                                         { replace: true },
                                     );
                                 }}
@@ -253,6 +260,8 @@ export default function PagesIndex({ pages, filters }: PagesIndexProps) {
                 <Pagination
                     currentPage={pages.current_page}
                     lastPage={pages.last_page}
+                    perPage={pages.per_page}
+                    total={pages.total}
                     hrefForPage={(page) =>
                         pages.links[page]?.url ??
                         `/admin/content/pages?page=${page}`

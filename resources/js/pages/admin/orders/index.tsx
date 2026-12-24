@@ -1,10 +1,15 @@
 import { ExportMenu } from '@/components/admin/export-menu';
+import {
+    OrderActionDialog,
+    type AdminOrderActionRow,
+    type OrderActionType,
+} from '@/components/admin/order-action-dialog';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -13,11 +18,6 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import {
-    OrderActionDialog,
-    type AdminOrderActionRow,
-    type OrderActionType,
-} from '@/components/admin/order-action-dialog';
 import AdminLayout from '@/layouts/admin-layout';
 import type { SharedPageProps } from '@/types';
 import type { Paginated } from '@/types/catalogue';
@@ -88,6 +88,7 @@ export default function OrdersIndex({
         filters.payment_status ?? '',
     );
     const [queue, setQueue] = useState(filters.queue ?? '');
+    const perPage = perPageParam(orders.per_page);
     const [selected, setSelected] = useState<string[]>([]);
     const [bulkAction, setBulkAction] = useState('processing');
     const [bulkNote, setBulkNote] = useState('');
@@ -157,6 +158,7 @@ export default function OrdersIndex({
             status,
             payment_status: paymentStatus,
             queue,
+            per_page: perPage ?? '',
             ...overrides,
         };
         const query: Record<string, string> = {};
@@ -196,7 +198,11 @@ export default function OrdersIndex({
         setPaymentStatus('');
         setQueue('');
         setSelected([]);
-        router.get('/admin/orders', {}, { replace: true });
+        router.get(
+            '/admin/orders',
+            perPage !== null ? { per_page: perPage } : {},
+            { replace: true },
+        );
     };
 
     const toggleOrder = (orderNumber: string) => {
@@ -692,27 +698,34 @@ export default function OrdersIndex({
                                             order.actions.can_refund) && (
                                             <div className="mt-3 grid grid-cols-1 gap-2 border-t border-line pt-3">
                                                 {order.actions.targets.length >
-                                                    0 && statusSelect(order, true)}
+                                                    0 &&
+                                                    statusSelect(order, true)}
                                                 <div className="flex flex-wrap gap-2">
-                                                    {order.actions.can_cancel && (
+                                                    {order.actions
+                                                        .can_cancel && (
                                                         <Button
                                                             type="button"
                                                             size="sm"
                                                             variant="outline"
                                                             onClick={() =>
-                                                                openCancel(order)
+                                                                openCancel(
+                                                                    order,
+                                                                )
                                                             }
                                                         >
                                                             Cancel order
                                                         </Button>
                                                     )}
-                                                    {order.actions.can_refund && (
+                                                    {order.actions
+                                                        .can_refund && (
                                                         <Button
                                                             type="button"
                                                             size="sm"
                                                             variant="outline"
                                                             onClick={() =>
-                                                                openRefund(order)
+                                                                openRefund(
+                                                                    order,
+                                                                )
                                                             }
                                                         >
                                                             Refund{' '}
@@ -994,7 +1007,9 @@ export default function OrdersIndex({
                                                             size="xs"
                                                             variant="secondary"
                                                         >
-                                                            <Link href={order.url}>
+                                                            <Link
+                                                                href={order.url}
+                                                            >
                                                                 View
                                                             </Link>
                                                         </Button>
@@ -1012,6 +1027,8 @@ export default function OrdersIndex({
                 <Pagination
                     currentPage={orders.current_page}
                     lastPage={orders.last_page}
+                    perPage={orders.per_page}
+                    total={orders.total}
                     hrefForPage={(page) =>
                         orders.links[page]?.url ?? `/admin/orders?page=${page}`
                     }

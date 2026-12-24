@@ -12,6 +12,7 @@ use App\Models\ProductAttributeValue;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
 use App\Support\Kes;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -76,7 +77,7 @@ class ProductController extends Controller
             }
         }
 
-        $products = $query->paginate(15)->withQueryString()->through(function (Product $product): array {
+        $products = $query->paginate(TablePagination::resolve($request))->withQueryString()->through(function (Product $product): array {
             $min = (float) ($product->min_price ?? 0);
             $max = (float) ($product->max_price ?? $min);
             $category = $product->category;
@@ -132,8 +133,8 @@ class ProductController extends Controller
         $audit->record($request, 'product.created', "Created product “{$product->name}”", $product, $this->auditSnapshot($product, $request));
 
         return redirect()
-            ->route('admin.products.edit', $product)
-            ->with('success', 'Product created. You can add images below.');
+            ->route('admin.products.index')
+            ->with('success', "Product “{$product->name}” created. It’s at the top of the list.");
     }
 
     public function edit(Product $product): Response
@@ -238,8 +239,8 @@ class ProductController extends Controller
         $audit->record($request, 'product.updated', "Updated product “{$product->name}”", $product, $this->auditSnapshot($product, $request));
 
         return redirect()
-            ->route('admin.products.edit', $product)
-            ->with('success', 'Product saved.');
+            ->route('admin.products.index')
+            ->with('success', "Product “{$product->name}” saved.");
     }
 
     private function persist(Product $product, ProductSaveRequest $request): Product

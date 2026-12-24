@@ -7,6 +7,7 @@ use App\Mail\Enquiries\EnquiryReplyMail;
 use App\Models\Enquiry;
 use App\Models\EnquiryReply;
 use App\Models\User;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +51,7 @@ class EnquiryController extends Controller
         $enquiries = $query
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->paginate(20)
+            ->paginate(TablePagination::resolve($request))
             ->withQueryString()
             ->through(fn (Enquiry $enquiry): array => [
                 'id' => $enquiry->id,

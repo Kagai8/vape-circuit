@@ -1,6 +1,46 @@
 import { cn } from '@/lib/utils';
 import { FileText, UploadCloud, X } from 'lucide-react';
-import { useId, useState, type DragEvent } from 'react';
+import {
+    useEffect,
+    useId,
+    useState,
+    type DragEvent,
+} from 'react';
+
+function FilePreview({ file }: { file: File }) {
+    const [url, setUrl] = useState<string | null>(null);
+    const isImage = file.type.startsWith('image/');
+
+    useEffect(() => {
+        if (!isImage) {
+            setUrl(null);
+
+            return;
+        }
+
+        const objectUrl = URL.createObjectURL(file);
+        setUrl(objectUrl);
+
+        return () => URL.revokeObjectURL(objectUrl);
+    }, [file, isImage]);
+
+    if (isImage && url !== null) {
+        return (
+            <img
+                src={url}
+                alt=""
+                className="size-10 shrink-0 rounded-lg border border-line bg-surface-subtle object-cover"
+            />
+        );
+    }
+
+    return (
+        <FileText
+            aria-hidden="true"
+            className="size-4 shrink-0 text-electric-600"
+        />
+    );
+}
 
 interface FileUploadProps {
     id?: string;
@@ -136,10 +176,7 @@ export function FileUpload({
                             key={`${file.name}-${file.size}-${index}`}
                             className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5"
                         >
-                            <FileText
-                                aria-hidden="true"
-                                className="size-4 shrink-0 text-electric-600"
-                            />
+                            <FilePreview file={file} />
                             <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
                                 {file.name}
                             </span>

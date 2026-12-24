@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import AdminLayout from '@/layouts/admin-layout';
 import type { Paginated } from '@/types/catalogue';
 import { Link, router } from '@inertiajs/react';
@@ -58,6 +58,7 @@ export default function StaffIndex({
 }: StaffIndexProps) {
     const [query, setQuery] = useState(filters.q);
     const [role, setRole] = useState(filters.role);
+    const perPage = perPageParam(staff.per_page);
 
     const applyFilters = (event: FormEvent) => {
         event.preventDefault();
@@ -66,6 +67,7 @@ export default function StaffIndex({
             {
                 ...(query.trim() !== '' ? { q: query.trim() } : {}),
                 ...(role !== '' ? { role } : {}),
+                ...(perPage !== null ? { per_page: perPage } : {}),
             },
             { preserveState: true, replace: true },
         );
@@ -74,7 +76,11 @@ export default function StaffIndex({
     const resetFilters = () => {
         setQuery('');
         setRole('');
-        router.get('/admin/staff', {}, { replace: true });
+        router.get(
+            '/admin/staff',
+            perPage !== null ? { per_page: perPage } : {},
+            { replace: true },
+        );
     };
 
     const hasFilters = query.trim() !== '' || role !== '';
@@ -309,13 +315,13 @@ export default function StaffIndex({
                     </Card>
                 )}
 
-                {staff.last_page > 1 && (
-                    <Pagination
-                        currentPage={staff.current_page}
-                        lastPage={staff.last_page}
-                        hrefForPage={hrefForPage}
-                    />
-                )}
+                <Pagination
+                    currentPage={staff.current_page}
+                    lastPage={staff.last_page}
+                    perPage={staff.per_page}
+                    total={staff.total}
+                    hrefForPage={hrefForPage}
+                />
 
                 <Alert variant="info" title="How permissions work">
                     Administrators can manage store settings, import catalogues

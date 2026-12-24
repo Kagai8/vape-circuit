@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Attribute;
+use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -14,14 +15,15 @@ use Inertia\Response;
 
 class AttributeController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
         $attributes = Attribute::query()
             ->withCount('values as values_count')
             ->orderBy('position')
             ->orderBy('id')
-            ->get()
-            ->map(fn (Attribute $attribute): array => [
+            ->paginate(TablePagination::resolve($request))
+            ->withQueryString()
+            ->through(fn (Attribute $attribute): array => [
                 'id' => $attribute->id,
                 'name' => $attribute->name,
                 'slug' => $attribute->slug,
@@ -31,8 +33,7 @@ class AttributeController extends Controller
                 'position' => (int) $attribute->position,
                 'values_count' => (int) $attribute->values_count,
                 'is_product_count' => $attribute->values()->distinct()->count('product_id'),
-            ])
-            ->all();
+            ]);
 
         return Inertia::render('admin/attributes/index', [
             'attributes' => $attributes,

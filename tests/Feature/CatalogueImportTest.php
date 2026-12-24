@@ -856,7 +856,7 @@ class CatalogueImportTest extends TestCase
         $third = str_getcsv($lines[3], ',', '"', '');
         $this->assertSame("'-2-2", $third[3]);
 
-        // History lists newest first and paginates 12 per page.
+        // History lists newest first and defaults to 20 rows per page.
         ProductImport::factory()->count(13)->create(['user_id' => $admin->id, 'status' => ProductImport::STATUS_COMPLETED]);
 
         $this->actingAs($admin)
@@ -864,19 +864,36 @@ class CatalogueImportTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('admin/imports/index')
-                ->has('imports.data', 12)
+                ->has('imports.data', 14)
                 ->where('imports.total', 14)
-                ->where('imports.last_page', 2)
+                ->where('imports.per_page', 20)
+                ->where('imports.last_page', 1)
                 ->where('selected_import', null)
                 ->where('imports.data.0.id', ProductImport::query()->max('id')));
 
         $this->actingAs($admin)
-            ->get('/admin/imports?page=2')
+            ->get('/admin/imports?per_page=10')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->has('imports.data', 2)
+                ->has('imports.data', 10)
+                ->where('imports.per_page', 10)
+                ->where('imports.total', 14)
+                ->where('imports.last_page', 2));
+
+        $this->actingAs($admin)
+            ->get('/admin/imports?per_page=10&page=2')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('imports.data', 4)
                 ->where('imports.current_page', 2)
-                ->where('imports.data.1.id', $import->id));
+                ->where('imports.data.3.id', $import->id));
+
+        $this->actingAs($admin)
+            ->get('/admin/imports?per_page=all')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('imports.data', 14)
+                ->where('imports.last_page', 1));
 
         $this->actingAs($admin)
             ->get("/admin/imports?import={$import->id}")

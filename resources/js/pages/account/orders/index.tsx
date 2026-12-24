@@ -165,6 +165,8 @@ export default function OrdersIndex({ orders }: OrdersIndexProps) {
                         <Pagination
                             currentPage={orders.current_page}
                             lastPage={orders.last_page}
+                            perPage={orders.per_page}
+                            total={orders.total}
                             hrefForPage={(page) =>
                                 orders.links[page]?.url ??
                                 `/account/orders?page=${page}`

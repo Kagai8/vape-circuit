@@ -2,17 +2,6 @@ import { ExportMenu } from '@/components/admin/export-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
 import {
     Dialog,
     DialogContent,
@@ -21,7 +10,18 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import AdminLayout from '@/layouts/admin-layout';
 import type { Paginated } from '@/types/catalogue';
@@ -29,11 +29,12 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     Boxes,
-    PackageX,
     History,
+    PackageX,
     Search,
+    X,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 interface StockVariantRow {
@@ -93,30 +94,61 @@ export default function StockIndex({
     const { auth } = usePage().props as unknown as {
         auth?: { user?: { permissions: string[] } };
     };
-    const canManage =
-        auth?.user?.permissions.includes('stock.adjust') ?? false;
+    const canManage = auth?.user?.permissions.includes('stock.adjust') ?? false;
     const [q, setQ] = useState(filters.q ?? '');
     const [state, setState] = useState(filters.state ?? '');
+    const perPage = perPageParam(variants.per_page);
+    const qRef = useRef(q);
+    qRef.current = q;
+    const stateRef = useRef(state);
+    stateRef.current = state;
+    const requestedRef = useRef(
+        `${(filters.q ?? '').trim()}|${filters.state ?? ''}`,
+    );
     const [adjusting, setAdjusting] = useState<StockVariantRow | null>(null);
     const [mode, setMode] = useState<'delta' | 'set'>('delta');
     const [amount, setAmount] = useState('');
     const [note, setNote] = useState('');
     const [saving, setSaving] = useState(false);
 
-    const applyFilters = (nextState = state) => {
+    const applyFilters = (overrides?: { q?: string; state?: string }) => {
+        const nextQ = overrides?.q ?? qRef.current;
+        const nextState = overrides?.state ?? stateRef.current;
+        const key = `${nextQ.trim()}|${nextState}`;
+
+        if (key === requestedRef.current) {
+            return;
+        }
+
+        requestedRef.current = key;
+
         const query: Record<string, string> = {};
-        if (q.trim()) query.q = q.trim();
+        if (nextQ.trim()) query.q = nextQ.trim();
         if (nextState) query.state = nextState;
+        if (perPage !== null) query.per_page = perPage;
         router.get('/admin/stock', query, {
             preserveState: true,
             preserveScroll: true,
             replace: true,
+            only: ['variants', 'filters'],
         });
     };
 
-    const submitFilters = (event: FormEvent) => {
-        event.preventDefault();
-        applyFilters();
+    useEffect(() => {
+        const key = `${q.trim()}|${state}`;
+
+        if (key === requestedRef.current) {
+            return;
+        }
+
+        const timeout = setTimeout(() => applyFilters(), 300);
+
+        return () => clearTimeout(timeout);
+    }, [q, state]);
+
+    const clearSearch = () => {
+        setQ('');
+        applyFilters({ q: '' });
     };
 
     const openAdjust = (variant: StockVariantRow) => {
@@ -137,7 +169,9 @@ export default function StockIndex({
         }
 
         const delta =
-            mode === 'delta' ? Math.trunc(numeric) : Math.trunc(numeric) - adjusting.stock;
+            mode === 'delta'
+                ? Math.trunc(numeric)
+                : Math.trunc(numeric) - adjusting.stock;
 
         if (delta === 0) {
             toast.error('That leaves stock unchanged.');
@@ -152,7 +186,10 @@ export default function StockIndex({
                 preserveScroll: true,
                 onSuccess: () => setAdjusting(null),
                 onError: (errors) =>
-                    toast.error(Object.values(errors)[0] ?? 'Stock could not be updated.'),
+                    toast.error(
+                        Object.values(errors)[0] ??
+                            'Stock could not be updated.',
+                    ),
                 onFinish: () => setSaving(false),
             },
         );
@@ -203,12 +240,15 @@ export default function StockIndex({
                     </Card>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <form
-                        onSubmit={submitFilters}
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            applyFilters();
+                        }}
                         className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center"
                     >
-                        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+                        <div className="relative min-w-0 flex-1 sm:max-w-sm">
                             <Search
                                 aria-hidden="true"
                                 className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
@@ -218,17 +258,28 @@ export default function StockIndex({
                                 onChange={(event) => setQ(event.target.value)}
                                 placeholder="Search product, variant or SKU"
                                 aria-label="Search stock"
-                                className="pl-10"
+                                className="pr-10 pl-10"
                             />
+                            {q !== '' && (
+                                <button
+                                    type="button"
+                                    onClick={clearSearch}
+                                    aria-label="Clear search"
+                                    className="absolute top-1/2 right-2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-muted hover:text-ink"
+                                >
+                                    <X aria-hidden="true" className="size-4" />
+                                </button>
+                            )}
                         </div>
                         <select
                             aria-label="Stock state"
                             value={state}
                             onChange={(event) => {
-                                setState(event.target.value);
-                                applyFilters(event.target.value);
+                                const nextState = event.target.value;
+                                setState(nextState);
+                                applyFilters({ state: nextState });
                             }}
-                            className="h-11 rounded-xl border border-line bg-surface px-3.5 text-sm text-ink sm:w-44"
+                            className="h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink sm:w-44"
                         >
                             <option value="">All stock</option>
                             <option value="out">Out of stock</option>
@@ -236,9 +287,6 @@ export default function StockIndex({
                             <option value="in">Healthy stock</option>
                             <option value="inactive">Inactive variants</option>
                         </select>
-                        <Button type="submit" size="sm" variant="secondary">
-                            Filter
-                        </Button>
                     </form>
                     <ExportMenu table="stock" params={{ q, state }} />
                 </div>
@@ -272,7 +320,9 @@ export default function StockIndex({
                                                 {variant.name} · {variant.sku}
                                             </p>
                                         </div>
-                                        <Badge variant={stateBadge[variant.state]}>
+                                        <Badge
+                                            variant={stateBadge[variant.state]}
+                                        >
                                             {stateLabel[variant.state]}
                                         </Badge>
                                     </div>
@@ -282,7 +332,9 @@ export default function StockIndex({
                                                 {variant.stock} in stock
                                             </p>
                                             <p className="text-xs text-muted">
-                                                Low at {variant.low_stock_threshold} · {variant.price_label}
+                                                Low at{' '}
+                                                {variant.low_stock_threshold} ·{' '}
+                                                {variant.price_label}
                                             </p>
                                         </div>
                                         {canManage && variant.is_active && (
@@ -290,7 +342,9 @@ export default function StockIndex({
                                                 type="button"
                                                 size="sm"
                                                 variant="secondary"
-                                                onClick={() => openAdjust(variant)}
+                                                onClick={() =>
+                                                    openAdjust(variant)
+                                                }
                                             >
                                                 Adjust
                                             </Button>
@@ -305,13 +359,27 @@ export default function StockIndex({
                                 <Table>
                                     <TableHeader>
                                         <TableRow className="hover:bg-transparent">
-                                            <TableHead className="pl-5">Product / variant</TableHead>
-                                            <TableHead className="px-3">SKU</TableHead>
-                                            <TableHead className="px-3">Price</TableHead>
-                                            <TableHead className="px-3">Stock</TableHead>
-                                            <TableHead className="px-3">Low at</TableHead>
-                                            <TableHead className="px-3">State</TableHead>
-                                            <TableHead className="pr-5 pl-3 text-right">Action</TableHead>
+                                            <TableHead className="pl-5">
+                                                Product / variant
+                                            </TableHead>
+                                            <TableHead className="px-3">
+                                                SKU
+                                            </TableHead>
+                                            <TableHead className="px-3">
+                                                Price
+                                            </TableHead>
+                                            <TableHead className="px-3">
+                                                Stock
+                                            </TableHead>
+                                            <TableHead className="px-3">
+                                                Low at
+                                            </TableHead>
+                                            <TableHead className="px-3">
+                                                State
+                                            </TableHead>
+                                            <TableHead className="pr-5 pl-3 text-right">
+                                                Action
+                                            </TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -320,17 +388,25 @@ export default function StockIndex({
                                                 <TableCell className="pl-5">
                                                     {variant.product_url ? (
                                                         <Link
-                                                            href={variant.product_url}
+                                                            href={
+                                                                variant.product_url
+                                                            }
                                                             className="text-[13px] font-semibold text-ink hover:text-electric-600"
                                                         >
-                                                            {variant.product_name}
+                                                            {
+                                                                variant.product_name
+                                                            }
                                                         </Link>
                                                     ) : (
                                                         <span className="text-[13px] font-semibold text-ink">
-                                                            {variant.product_name}
+                                                            {
+                                                                variant.product_name
+                                                            }
                                                         </span>
                                                     )}
-                                                    <p className="text-xs text-muted">{variant.name}</p>
+                                                    <p className="text-xs text-muted">
+                                                        {variant.name}
+                                                    </p>
                                                 </TableCell>
                                                 <TableCell className="px-3 font-mono text-xs text-muted">
                                                     {variant.sku}
@@ -342,25 +418,44 @@ export default function StockIndex({
                                                     {variant.stock}
                                                 </TableCell>
                                                 <TableCell className="px-3 text-[13px] text-muted">
-                                                    {variant.low_stock_threshold}
+                                                    {
+                                                        variant.low_stock_threshold
+                                                    }
                                                 </TableCell>
                                                 <TableCell className="px-3">
-                                                    <Badge variant={stateBadge[variant.state]}>
-                                                        {stateLabel[variant.state]}
+                                                    <Badge
+                                                        variant={
+                                                            stateBadge[
+                                                                variant.state
+                                                            ]
+                                                        }
+                                                    >
+                                                        {
+                                                            stateLabel[
+                                                                variant.state
+                                                            ]
+                                                        }
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell className="pr-5 pl-3 text-right">
-                                                    {canManage && variant.is_active ? (
+                                                    {canManage &&
+                                                    variant.is_active ? (
                                                         <Button
                                                             type="button"
                                                             size="xs"
                                                             variant="secondary"
-                                                            onClick={() => openAdjust(variant)}
+                                                            onClick={() =>
+                                                                openAdjust(
+                                                                    variant,
+                                                                )
+                                                            }
                                                         >
                                                             Adjust stock
                                                         </Button>
                                                     ) : (
-                                                        <span className="text-xs text-muted">—</span>
+                                                        <span className="text-xs text-muted">
+                                                            —
+                                                        </span>
                                                     )}
                                                 </TableCell>
                                             </TableRow>
@@ -375,6 +470,8 @@ export default function StockIndex({
                 <Pagination
                     currentPage={variants.current_page}
                     lastPage={variants.last_page}
+                    perPage={variants.per_page}
+                    total={variants.total}
                     hrefForPage={(page) =>
                         variants.links[page]?.url ?? `/admin/stock?page=${page}`
                     }
@@ -382,12 +479,16 @@ export default function StockIndex({
 
                 <Card className="p-4 sm:p-5">
                     <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
-                        <History aria-hidden="true" className="size-4 text-electric-600" />
+                        <History
+                            aria-hidden="true"
+                            className="size-4 text-electric-600"
+                        />
                         Recent stock movements
                     </h2>
                     {movements.length === 0 ? (
                         <p className="mt-2 text-sm text-muted">
-                            Stock adjustments and order movements will appear here.
+                            Stock adjustments and order movements will appear
+                            here.
                         </p>
                     ) : (
                         <ul className="mt-3 grid grid-cols-1 gap-2">
@@ -399,19 +500,27 @@ export default function StockIndex({
                                     <div className="min-w-0">
                                         <p className="font-medium text-ink">
                                             {movement.product_name ?? 'Product'}
-                                            {movement.variant_name ? ` — ${movement.variant_name}` : ''}
+                                            {movement.variant_name
+                                                ? ` — ${movement.variant_name}`
+                                                : ''}
                                         </p>
                                         <p className="text-xs text-muted">
                                             {movement.reason_label}
-                                            {movement.note ? ` · ${movement.note}` : ''}
-                                            {movement.user_name ? ` · ${movement.user_name}` : ''}
+                                            {movement.note
+                                                ? ` · ${movement.note}`
+                                                : ''}
+                                            {movement.user_name
+                                                ? ` · ${movement.user_name}`
+                                                : ''}
                                             {' · '}
                                             {movement.created_at_label ?? ''}
                                         </p>
                                     </div>
                                     <span
                                         className={`font-mono text-xs font-semibold ${
-                                            movement.delta >= 0 ? 'text-success-700' : 'text-danger-700'
+                                            movement.delta >= 0
+                                                ? 'text-success-700'
+                                                : 'text-danger-700'
                                         }`}
                                     >
                                         {movement.delta >= 0 ? '+' : ''}
@@ -437,12 +546,17 @@ export default function StockIndex({
                                 : ''}
                         </DialogDescription>
                     </DialogHeader>
-                    <form onSubmit={submitAdjust} className="grid grid-cols-1 gap-4">
+                    <form
+                        onSubmit={submitAdjust}
+                        className="grid grid-cols-1 gap-4"
+                    >
                         <div className="flex gap-2">
                             <Button
                                 type="button"
                                 size="sm"
-                                variant={mode === 'delta' ? 'primary' : 'outline'}
+                                variant={
+                                    mode === 'delta' ? 'primary' : 'outline'
+                                }
                                 onClick={() => {
                                     setMode('delta');
                                     setAmount('');
@@ -463,24 +577,39 @@ export default function StockIndex({
                             </Button>
                         </div>
                         <Field
-                            label={mode === 'delta' ? 'Change (+ receive, − remove)' : 'New stock level'}
+                            label={
+                                mode === 'delta'
+                                    ? 'Change (+ receive, − remove)'
+                                    : 'New stock level'
+                            }
                             htmlFor="stock-amount"
                         >
                             <Input
                                 id="stock-amount"
                                 type="number"
                                 value={amount}
-                                onChange={(event) => setAmount(event.target.value)}
-                                placeholder={mode === 'delta' ? 'e.g. 24 or -3' : 'e.g. 40'}
+                                onChange={(event) =>
+                                    setAmount(event.target.value)
+                                }
+                                placeholder={
+                                    mode === 'delta'
+                                        ? 'e.g. 24 or -3'
+                                        : 'e.g. 40'
+                                }
                                 autoFocus
                             />
                         </Field>
-                        <Field label="Reason / note (optional)" htmlFor="stock-note">
+                        <Field
+                            label="Reason / note (optional)"
+                            htmlFor="stock-note"
+                        >
                             <Textarea
                                 id="stock-note"
                                 rows={2}
                                 value={note}
-                                onChange={(event) => setNote(event.target.value)}
+                                onChange={(event) =>
+                                    setNote(event.target.value)
+                                }
                                 placeholder="New delivery, stock count correction, damaged items…"
                             />
                         </Field>

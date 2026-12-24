@@ -305,8 +305,8 @@ class AdminCatalogueTest extends TestCase
 
         $response = $this->actingAs($admin)->post('/admin/products', $payload);
         $product = Product::query()->where('slug', 'nebula-core-pod-kit')->firstOrFail();
-        $response->assertRedirect("/admin/products/{$product->id}/edit");
-        $response->assertSessionHas('success', 'Product created. You can add images below.');
+        $response->assertRedirect('/admin/products');
+        $response->assertSessionHas('success', "Product “{$product->name}” created. It’s at the top of the list.");
 
         $this->assertSame($child->id, $product->category_id);
         $this->assertSame(Product::STATUS_PUBLISHED, $product->status);
@@ -353,6 +353,14 @@ class AdminCatalogueTest extends TestCase
                 ->has('product.variants', 4)
                 ->has('stock_movements', 3));
 
+        $this->actingAs($admin)
+            ->get('/admin/products')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/products/index')
+                ->where('products.data.0.slug', 'nebula-core-pod-kit')
+                ->where('products.data.0.total_stock', 10));
+
         $this->get("/products/{$product->slug}")
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
@@ -389,7 +397,7 @@ class AdminCatalogueTest extends TestCase
         $create->assertSessionHasNoErrors();
 
         $product = Product::query()->where('slug', 'nebula-core-pod-kit')->firstOrFail();
-        $create->assertRedirect("/admin/products/{$product->id}/edit");
+        $create->assertRedirect('/admin/products');
 
         // Creating a second product with a duplicate explicit slug is rejected by validation.
         $this->actingAs($admin)
@@ -428,7 +436,7 @@ class AdminCatalogueTest extends TestCase
             ],
         ]);
 
-        $response->assertRedirect("/admin/products/{$product->id}/edit");
+        $response->assertRedirect('/admin/products');
         $response->assertSessionHasNoErrors();
 
         $product->refresh();
@@ -718,6 +726,11 @@ class AdminCatalogueTest extends TestCase
             ->post("/admin/variants/{$variant->id}/stock", ['delta' => -10])
             ->assertSessionHasErrors('delta');
 
+        $this->actingAs($admin)
+            ->from($editUrl)
+            ->post("/admin/variants/{$variant->id}/stock", [])
+            ->assertSessionHasErrors(['delta' => 'Enter how many units to add (e.g. 12) or remove (e.g. -2).']);
+
         $this->assertSame(3, $variant->fresh()->stock);
 
         foreach ([0, 'abc', 1000001] as $invalidDelta) {
@@ -760,7 +773,9 @@ class AdminCatalogueTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('admin/attributes/index')
-                ->has('attributes', 2));
+                ->has('attributes.data', 2)
+                ->where('attributes.total', 2)
+                ->where('attributes.per_page', 20));
 
         $this->actingAs($admin)
             ->post('/admin/attributes', [

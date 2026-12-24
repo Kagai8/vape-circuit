@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -25,6 +25,7 @@ import {
     Search,
     SlidersHorizontal,
     Star,
+    X,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
@@ -72,13 +73,15 @@ export default function ProductsIndex({
         filters.category != null ? String(filters.category) : '',
     );
     const [stock, setStock] = useState(filters.stock ?? '');
+    const perPage = perPageParam(products.per_page);
 
-    const apply = (event?: FormEvent) => {
+    const apply = (event?: FormEvent, overrides?: { q?: string }) => {
         event?.preventDefault();
+        const nextQ = overrides?.q ?? q;
         const query: Record<string, string> = {};
 
-        if (q.trim() !== '') {
-            query.q = q.trim();
+        if (nextQ.trim() !== '') {
+            query.q = nextQ.trim();
         }
 
         if (status !== '') {
@@ -93,6 +96,10 @@ export default function ProductsIndex({
             query.stock = stock;
         }
 
+        if (perPage !== null) {
+            query.per_page = perPage;
+        }
+
         router.get('/admin/products', query, {
             preserveState: true,
             preserveScroll: true,
@@ -100,12 +107,25 @@ export default function ProductsIndex({
         });
     };
 
+    const clearSearch = () => {
+        setQ('');
+        apply(undefined, { q: '' });
+    };
+
     const reset = () => {
         setQ('');
         setStatus('');
         setCategory('');
         setStock('');
-        router.get('/admin/products', {}, { replace: true });
+        router.get(
+            '/admin/products',
+            perPage !== null ? { per_page: perPage } : {},
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            },
+        );
     };
 
     const hasFilters =
@@ -120,13 +140,13 @@ export default function ProductsIndex({
             description="Every product in the catalogue, with its variants, stock and storefront status."
             active="catalogue"
         >
-            <div className="grid grid-cols-1 gap-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="grid grid-cols-1 gap-4">
+                <Card className="p-4">
                     <form
                         onSubmit={apply}
-                        className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center"
+                        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto] xl:items-center"
                     >
-                        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+                        <div className="relative min-w-0 sm:col-span-2 xl:col-span-1">
                             <Search
                                 aria-hidden="true"
                                 className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
@@ -136,8 +156,18 @@ export default function ProductsIndex({
                                 onChange={(event) => setQ(event.target.value)}
                                 placeholder="Search name, slug or SKU"
                                 aria-label="Search products"
-                                className="pl-10"
+                                className="pr-10 pl-10"
                             />
+                            {q !== '' && (
+                                <button
+                                    type="button"
+                                    onClick={clearSearch}
+                                    aria-label="Clear search"
+                                    className="absolute top-1/2 right-2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-muted hover:text-ink"
+                                >
+                                    <X aria-hidden="true" className="size-4" />
+                                </button>
+                            )}
                         </div>
                         <label className="sr-only" htmlFor="filter-status">
                             Status
@@ -146,7 +176,7 @@ export default function ProductsIndex({
                             id="filter-status"
                             value={status}
                             onChange={(event) => setStatus(event.target.value)}
-                            className={`${selectClass} sm:w-40`}
+                            className={selectClass}
                         >
                             <option value="">All statuses</option>
                             {statuses.map((value) => (
@@ -166,7 +196,7 @@ export default function ProductsIndex({
                             onChange={(event) =>
                                 setCategory(event.target.value)
                             }
-                            className={`${selectClass} sm:w-56`}
+                            className={selectClass}
                         >
                             <option value="">All categories</option>
                             {categories.map((item) => (
@@ -183,20 +213,25 @@ export default function ProductsIndex({
                             id="filter-stock"
                             value={stock}
                             onChange={(event) => setStock(event.target.value)}
-                            className={`${selectClass} sm:w-40`}
+                            className={selectClass}
                         >
                             <option value="">All stock levels</option>
                             <option value="low">Low stock</option>
                             <option value="out">Out of stock</option>
                         </select>
-                        <div className="flex items-center gap-2">
-                            <Button type="submit" size="sm" variant="secondary">
+                        <div className="flex items-center gap-2 sm:col-span-2 xl:col-span-1">
+                            <Button
+                                type="submit"
+                                size="md"
+                                variant="secondary"
+                                className="flex-1 xl:flex-none"
+                            >
                                 Filter
                             </Button>
                             {hasFilters && (
                                 <Button
                                     type="button"
-                                    size="sm"
+                                    size="md"
                                     variant="ghost"
                                     onClick={reset}
                                 >
@@ -205,6 +240,26 @@ export default function ProductsIndex({
                             )}
                         </div>
                     </form>
+                </Card>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm text-muted">
+                        {products.total === 0 ? (
+                            'No products found.'
+                        ) : (
+                            <>
+                                Showing{' '}
+                                <span className="font-semibold text-ink">
+                                    {products.from}–{products.to}
+                                </span>{' '}
+                                of{' '}
+                                <span className="font-semibold text-ink">
+                                    {products.total}
+                                </span>{' '}
+                                products · newest first
+                            </>
+                        )}
+                    </p>
 
                     <div className="flex flex-wrap items-center gap-2">
                         <ExportMenu table="products" />
@@ -222,24 +277,6 @@ export default function ProductsIndex({
                         </Button>
                     </div>
                 </div>
-
-                <p className="text-sm text-muted">
-                    {products.total === 0 ? (
-                        'No products found.'
-                    ) : (
-                        <>
-                            Showing{' '}
-                            <span className="font-semibold text-ink">
-                                {products.from}–{products.to}
-                            </span>{' '}
-                            of{' '}
-                            <span className="font-semibold text-ink">
-                                {products.total}
-                            </span>{' '}
-                            products
-                        </>
-                    )}
-                </p>
 
                 {products.data.length === 0 ? (
                     <EmptyState
@@ -404,6 +441,8 @@ export default function ProductsIndex({
                 <Pagination
                     currentPage={products.current_page}
                     lastPage={products.last_page}
+                    perPage={products.per_page}
+                    total={products.total}
                     hrefForPage={(page) => {
                         const params = new URLSearchParams();
                         if (filters.q) {

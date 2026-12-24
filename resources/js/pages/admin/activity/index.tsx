@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, perPageParam } from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -98,6 +98,7 @@ export default function ActivityIndex({
     actions,
 }: ActivityIndexProps) {
     const [q, setQ] = useState(filters.q ?? '');
+    const perPage = perPageParam(logs.per_page);
 
     const apply = (
         overrides: { q?: string; action?: string } = {},
@@ -112,6 +113,9 @@ export default function ActivityIndex({
         }
         if (nextAction !== '') {
             params.action = nextAction;
+        }
+        if (perPage !== null) {
+            params.per_page = perPage;
         }
         router.get('/admin/activity', params, {
             preserveState: true,
@@ -193,7 +197,9 @@ export default function ActivityIndex({
                                 setQ('');
                                 router.get(
                                     '/admin/activity',
-                                    {},
+                                    perPage !== null
+                                        ? { per_page: perPage }
+                                        : {},
                                     {
                                         replace: true,
                                     },
@@ -346,6 +352,8 @@ export default function ActivityIndex({
                         <Pagination
                             currentPage={logs.current_page}
                             lastPage={logs.last_page}
+                            perPage={logs.per_page}
+                            total={logs.total}
                             hrefForPage={pageHref}
                         />
                     </>
