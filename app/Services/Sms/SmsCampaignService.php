@@ -10,6 +10,7 @@ use App\Models\SmsOptOut;
 use App\Models\User;
 use App\Services\Settings\StoreSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -197,7 +198,132 @@ class SmsCampaignService
             }
         }
 
-        $campaign = DB::transaction(function () use ($actor, $title, $message, $audience, $segment, $recipients, $scheduledFor, $templateId): SmsCampaign {
+        $campaign = $this->persistCampaign(
+            $actor,
+            $title,
+            $message,
+            $audience,
+            $segment,
+            $recipients,
+            $scheduledFor,
+            $templateId,
+        );
+
+        if ($scheduledFor === null) {
+            SendSmsCampaignBatch::dispatch($campaign->id);
+        }
+
+        return $campaign;
+    }
+
+    /**
+     * @param  list<string>  $selectedEmails
+     *
+     * @throws ValidationException
+     */
+    public function createForSelectedCustomers(
+        User $actor,
+        string $title,
+        string $message,
+        array $selectedEmails,
+    ): SmsCampaign {
+        if (! $this->sms->isConfigured()) {
+            throw ValidationException::withMessages([
+                'message' => "SMS is not configured yet. Add your Africa's Talking API key in Admin Settings → SMS before sending a campaign.",
+            ]);
+        }
+
+        $recipients = $this->selectedCustomerRecipients($selectedEmails);
+
+        if ($recipients === []) {
+            throw ValidationException::withMessages([
+                'customers' => 'None of the selected customers can receive SMS — they have no valid phone number or have opted out.',
+            ]);
+        }
+
+        $campaign = $this->persistCampaign(
+            $actor,
+            $title,
+            $message,
+            SmsCampaign::AUDIENCE_SELECTED,
+            'all',
+            $recipients,
+            null,
+            null,
+        );
+
+        SendSmsCampaignBatch::dispatch($campaign->id);
+
+        return $campaign;
+    }
+
+    /**
+     * @param  list<string>  $selectedEmails
+     * @return list<string>
+     */
+    public function selectedCustomerRecipients(array $selectedEmails): array
+    {
+        $orders = $this->ordersForEmails($selectedEmails)
+            ->orderByRaw('coalesce(placed_at, created_at) desc')
+            ->orderByDesc('id')
+            ->get(['customer_email', 'customer_phone']);
+        $optOuts = SmsOptOut::query()->pluck('phone')->flip()->all();
+        $seenCustomers = [];
+        $recipients = [];
+
+        foreach ($orders as $order) {
+            $key = strtolower(trim((string) $order->customer_email));
+
+            if ($key === '' || isset($seenCustomers[$key])) {
+                continue;
+            }
+
+            $seenCustomers[$key] = true;
+            $normalized = SmsPhone::normalize(is_string($order->customer_phone) ? $order->customer_phone : null);
+
+            if ($normalized === null || isset($optOuts[$normalized]) || in_array($normalized, $recipients, true)) {
+                continue;
+            }
+
+            $recipients[] = $normalized;
+        }
+
+        return $recipients;
+    }
+
+    /**
+     * @param  list<string>  $selectedEmails
+     */
+    public function ordersForEmails(array $selectedEmails): Builder
+    {
+        $emails = array_values(array_unique(array_filter(array_map(
+            static fn ($email): string => strtolower(trim((string) $email)),
+            $selectedEmails,
+        ), static fn (string $email): bool => $email !== '')));
+
+        if ($emails === []) {
+            return Order::query()->whereRaw('1 = 0');
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($emails), '?'));
+
+        return Order::query()->whereRaw("lower(customer_email) in ({$placeholders})", $emails);
+    }
+
+    /**
+     * @param  list<string>  $recipients
+     */
+    private function persistCampaign(
+        User $actor,
+        string $title,
+        string $message,
+        string $audience,
+        string $segment,
+        array $recipients,
+        ?CarbonImmutable $scheduledFor,
+        ?int $templateId,
+    ): SmsCampaign {
+        return DB::transaction(function () use ($actor, $title, $message, $audience, $segment, $recipients, $scheduledFor, $templateId): SmsCampaign {
             $now = now();
             $campaign = SmsCampaign::query()->create([
                 'user_id' => $actor->id,
@@ -232,12 +358,6 @@ class SmsCampaignService
 
             return $campaign;
         });
-
-        if ($scheduledFor === null) {
-            SendSmsCampaignBatch::dispatch($campaign->id);
-        }
-
-        return $campaign;
     }
 
     public function dispatchDueScheduled(): int

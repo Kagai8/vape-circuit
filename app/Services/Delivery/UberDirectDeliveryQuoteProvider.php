@@ -209,9 +209,9 @@ class UberDirectDeliveryQuoteProvider implements DeliveryQuoteProvider
         $pickup = $this->settings->pickup();
 
         return [
-            'line1' => $pickup['address'],
+            'line1' => trim(($pickup['building'] !== '' ? $pickup['building'].', ' : '').$pickup['address']),
             'line2' => null,
-            'area' => null,
+            'area' => $pickup['area'] !== '' ? $pickup['area'] : null,
             'city' => $pickup['city'],
             'postal_code' => null,
             'latitude' => $this->settings->pickupLatitude(),

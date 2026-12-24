@@ -1,8 +1,17 @@
+import { confirmAction } from '@/components/admin/confirm-dialog';
 import { ExportMenu } from '@/components/admin/export-menu';
 import { ProductImage } from '@/components/storefront/product-image';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Pagination, perPageParam } from '@/components/ui/pagination';
@@ -19,26 +28,41 @@ import type { Paginated, ProductImagePayload } from '@/types/catalogue';
 import { Link, router } from '@inertiajs/react';
 import {
     ExternalLink,
+    Eye,
     Package,
     Pencil,
     Plus,
     Search,
     SlidersHorizontal,
     Star,
+    Trash2,
     X,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 
 interface AdminProductRow {
     id: number;
     name: string;
     slug: string;
     url: string;
+    preview_url: string;
+    short_description: string | null;
+    description: string | null;
     status: string;
     is_featured: boolean;
     category: { id: number; name: string } | null;
     price_label: string;
     variants_count: number;
+    variants: Array<{
+        id: number;
+        name: string | null;
+        sku: string;
+        price_label: string;
+        stock: number;
+        is_active: boolean;
+    }>;
+    has_orders: boolean;
     total_stock: number;
     has_low_stock: boolean;
     has_out_of_stock: boolean;
@@ -74,6 +98,40 @@ export default function ProductsIndex({
     );
     const [stock, setStock] = useState(filters.stock ?? '');
     const perPage = perPageParam(products.per_page);
+    const [viewing, setViewing] = useState<AdminProductRow | null>(null);
+    const [deletingId, setDeletingId] = useState<number | null>(null);
+
+    const deleteProduct = async (product: AdminProductRow) => {
+        if (deletingId !== null) {
+            return;
+        }
+
+        const confirmed = await confirmAction({
+            title: 'Delete this product?',
+            description: `Delete “${product.name}”? This cannot be undone. Products with stock or order history can’t be deleted.`,
+            confirmLabel: 'Delete product',
+        });
+
+        if (!confirmed) {
+            return;
+        }
+
+        setDeletingId(product.id);
+        router.delete(`/admin/products/${product.id}`, {
+            preserveScroll: true,
+            onSuccess: () =>
+                setViewing((current) =>
+                    current?.id === product.id ? null : current,
+                ),
+            onError: (errors) =>
+                toast.error(
+                    errors.product ??
+                        Object.values(errors)[0] ??
+                        'Could not delete this product.',
+                ),
+            onFinish: () => setDeletingId(null),
+        });
+    };
 
     const apply = (event?: FormEvent, overrides?: { q?: string }) => {
         event?.preventDefault();
@@ -406,16 +464,34 @@ export default function ProductsIndex({
                                             {product.updated_at ?? '—'}
                                         </TableCell>
                                         <TableCell className="pr-5 text-right">
-                                            <div className="inline-flex items-center gap-1.5">
+                                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                                <Button
+                                                    type="button"
+                                                    size="icon-sm"
+                                                    variant="outline"
+                                                    aria-label={`View ${product.name} details`}
+                                                    onClick={() =>
+                                                        setViewing(product)
+                                                    }
+                                                >
+                                                    <Eye aria-hidden="true" />
+                                                </Button>
                                                 <Button
                                                     asChild
                                                     size="icon-sm"
                                                     variant="outline"
-                                                    aria-label={`View ${product.name} in storefront`}
                                                 >
-                                                    <Link href={product.url}>
+                                                    <a
+                                                        href={
+                                                            product.preview_url
+                                                        }
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        aria-label={`Preview ${product.name} on website`}
+                                                        title="Preview on website"
+                                                    >
                                                         <ExternalLink aria-hidden="true" />
-                                                    </Link>
+                                                    </a>
                                                 </Button>
                                                 <Button
                                                     asChild
@@ -428,6 +504,23 @@ export default function ProductsIndex({
                                                         <Pencil aria-hidden="true" />
                                                         Edit
                                                     </Link>
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="icon-sm"
+                                                    variant="outline"
+                                                    className="border-danger-200 text-danger-700 hover:bg-danger-50 hover:text-danger-700"
+                                                    aria-label={`Delete ${product.name}`}
+                                                    title="Delete product"
+                                                    disabled={
+                                                        deletingId ===
+                                                        product.id
+                                                    }
+                                                    onClick={() =>
+                                                        deleteProduct(product)
+                                                    }
+                                                >
+                                                    <Trash2 aria-hidden="true" />
                                                 </Button>
                                             </div>
                                         </TableCell>
@@ -464,6 +557,270 @@ export default function ProductsIndex({
                         return `/admin/products${query ? `?${query}` : ''}`;
                     }}
                 />
+
+                <Dialog
+                    open={viewing !== null}
+                    onOpenChange={(open) => {
+                        if (!open) {
+                            setViewing(null);
+                        }
+                    }}
+                >
+                    <DialogContent className="max-w-2xl">
+                        {viewing && (
+                            <>
+                                <DialogHeader>
+                                    <DialogTitle>{viewing.name}</DialogTitle>
+                                    <DialogDescription>
+                                        /{viewing.slug} ·{' '}
+                                        {viewing.category?.name ??
+                                            'Uncategorised'}
+                                    </DialogDescription>
+                                </DialogHeader>
+
+                                <div className="grid gap-4">
+                                    <div className="grid gap-4 sm:grid-cols-[160px_minmax(0,1fr)]">
+                                        <span className="aspect-square w-full overflow-hidden rounded-xl border border-line bg-surface-subtle">
+                                            <ProductImage
+                                                image={viewing.image}
+                                                sizes="160px"
+                                                fallbackAlt={viewing.name}
+                                                className="block h-full w-full [&_img]:h-full [&_img]:w-full [&_img]:object-cover"
+                                            />
+                                        </span>
+                                        <div className="grid content-start gap-3">
+                                            <div className="flex flex-wrap gap-1.5">
+                                                <Badge
+                                                    variant={
+                                                        viewing.status ===
+                                                        'published'
+                                                            ? 'brand'
+                                                            : 'soft'
+                                                    }
+                                                    className="capitalize"
+                                                >
+                                                    {viewing.status}
+                                                </Badge>
+                                                {viewing.is_featured && (
+                                                    <Badge variant="warning">
+                                                        <Star
+                                                            aria-hidden="true"
+                                                            className="size-3 fill-current"
+                                                        />
+                                                        Featured
+                                                    </Badge>
+                                                )}
+                                                <Badge
+                                                    variant={
+                                                        viewing.total_stock <= 0
+                                                            ? 'danger'
+                                                            : viewing.has_out_of_stock ||
+                                                                viewing.has_low_stock
+                                                              ? 'warning'
+                                                              : 'success'
+                                                    }
+                                                >
+                                                    {viewing.total_stock > 0
+                                                        ? `${viewing.total_stock} in stock`
+                                                        : 'Out of stock'}
+                                                </Badge>
+                                            </div>
+                                            <dl className="grid grid-cols-2 gap-2 text-sm">
+                                                <div>
+                                                    <dt className="text-xs text-muted">
+                                                        Price
+                                                    </dt>
+                                                    <dd className="font-semibold text-ink">
+                                                        {viewing.price_label}
+                                                    </dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted">
+                                                        Variants
+                                                    </dt>
+                                                    <dd className="font-semibold text-ink">
+                                                        {
+                                                            viewing.variants_count
+                                                        }
+                                                    </dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted">
+                                                        Updated
+                                                    </dt>
+                                                    <dd className="font-semibold text-ink">
+                                                        {viewing.updated_at ??
+                                                            '—'}
+                                                    </dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted">
+                                                        Orders
+                                                    </dt>
+                                                    <dd className="font-semibold text-ink">
+                                                        {viewing.has_orders
+                                                            ? 'Linked'
+                                                            : 'None yet'}
+                                                    </dd>
+                                                </div>
+                                            </dl>
+                                            {viewing.short_description && (
+                                                <p className="text-sm leading-relaxed text-muted">
+                                                    {
+                                                        viewing.short_description
+                                                    }
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {viewing.description && (
+                                        <div className="rounded-xl border border-line bg-surface-subtle/50 px-3.5 py-3">
+                                            <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
+                                                Description
+                                            </h3>
+                                            <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-ink-soft">
+                                                {viewing.description}
+                                            </p>
+                                        </div>
+                                    )}
+
+                                    <div>
+                                        <h3 className="mb-2 text-sm font-semibold text-ink">
+                                            Variants ({viewing.variants.length}
+                                            )
+                                        </h3>
+                                        {viewing.variants.length === 0 ? (
+                                            <p className="rounded-xl border border-dashed border-line-strong bg-surface-subtle/60 px-4 py-4 text-center text-sm text-muted">
+                                                No variants yet.
+                                            </p>
+                                        ) : (
+                                            <div className="overflow-x-auto rounded-xl border border-line">
+                                                <Table>
+                                                    <TableHeader>
+                                                        <TableRow className="hover:bg-transparent">
+                                                            <TableHead>
+                                                                Variant
+                                                            </TableHead>
+                                                            <TableHead>
+                                                                SKU
+                                                            </TableHead>
+                                                            <TableHead>
+                                                                Price
+                                                            </TableHead>
+                                                            <TableHead>
+                                                                Stock
+                                                            </TableHead>
+                                                            <TableHead>
+                                                                Status
+                                                            </TableHead>
+                                                        </TableRow>
+                                                    </TableHeader>
+                                                    <TableBody>
+                                                        {viewing.variants.map(
+                                                            (variant) => (
+                                                                <TableRow
+                                                                    key={
+                                                                        variant.id
+                                                                    }
+                                                                >
+                                                                    <TableCell className="text-[13px] font-medium text-ink">
+                                                                        {variant.name ??
+                                                                            'Standard'}
+                                                                    </TableCell>
+                                                                    <TableCell className="font-mono text-[11.5px] text-muted">
+                                                                        {
+                                                                            variant.sku
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell className="text-[13px] whitespace-nowrap text-ink">
+                                                                        {
+                                                                            variant.price_label
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell className="text-[13px] whitespace-nowrap">
+                                                                        {
+                                                                            variant.stock
+                                                                        }
+                                                                    </TableCell>
+                                                                    <TableCell>
+                                                                        <Badge
+                                                                            variant={
+                                                                                variant.is_active
+                                                                                    ? variant.stock >
+                                                                                      0
+                                                                                        ? 'success'
+                                                                                        : 'warning'
+                                                                                    : 'soft'
+                                                                            }
+                                                                        >
+                                                                            {variant.is_active
+                                                                                ? variant.stock >
+                                                                                  0
+                                                                                    ? 'Active'
+                                                                                    : 'Out of stock'
+                                                                                : 'Inactive'}
+                                                                        </Badge>
+                                                                    </TableCell>
+                                                                </TableRow>
+                                                            ),
+                                                        )}
+                                                    </TableBody>
+                                                </Table>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="border-danger-200 text-danger-700 hover:bg-danger-50 hover:text-danger-700"
+                                        disabled={deletingId === viewing.id}
+                                        onClick={() =>
+                                            deleteProduct(viewing)
+                                        }
+                                    >
+                                        <Trash2 aria-hidden="true" />
+                                        {deletingId === viewing.id
+                                            ? 'Deleting…'
+                                            : 'Delete product'}
+                                    </Button>
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button
+                                            asChild
+                                            size="sm"
+                                            variant="outline"
+                                        >
+                                            <a
+                                                href={viewing.preview_url}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                            >
+                                                <ExternalLink aria-hidden="true" />
+                                                Preview on website
+                                            </a>
+                                        </Button>
+                                        <Button
+                                            asChild
+                                            size="sm"
+                                            variant="secondary"
+                                        >
+                                            <Link
+                                                href={`/admin/products/${viewing.id}/edit`}
+                                            >
+                                                <Pencil aria-hidden="true" />
+                                                Edit product
+                                            </Link>
+                                        </Button>
+                                    </div>
+                                </DialogFooter>
+                            </>
+                        )}
+                    </DialogContent>
+                </Dialog>
             </div>
         </AdminLayout>
     );

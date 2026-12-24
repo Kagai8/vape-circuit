@@ -28,6 +28,8 @@ class SmsCampaign extends Model
 
     public const AUDIENCE_MANUAL = 'manual';
 
+    public const AUDIENCE_SELECTED = 'selected';
+
     public const STATUS_QUEUED = 'queued';
 
     public const STATUS_SENDING = 'sending';
@@ -96,6 +98,7 @@ class SmsCampaign extends Model
         return match ($audience) {
             self::AUDIENCE_CUSTOMERS => 'Past customers',
             self::AUDIENCE_MANUAL => 'Manual list',
+            self::AUDIENCE_SELECTED => 'Selected customers',
             default => ucfirst($audience),
         };
     }

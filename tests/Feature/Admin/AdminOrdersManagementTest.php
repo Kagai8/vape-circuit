@@ -335,6 +335,8 @@ class AdminOrdersManagementTest extends TestCase
             ->patch(route('admin.orders.status', ['order' => $order->order_number]), [
                 'status' => 'dispatched',
                 'courier_name' => '  Glovo Couriers  ',
+                'courier_type' => 'external',
+                'courier_cost' => '450.50',
                 'tracking_reference' => 'GLV-778899',
                 'note' => 'Handed to rider',
             ])
@@ -344,6 +346,9 @@ class AdminOrdersManagementTest extends TestCase
         $order->refresh();
         $this->assertSame(Order::STATUS_DISPATCHED, $order->status);
         $this->assertSame('Glovo Couriers', $order->courier_name);
+        $this->assertSame(Order::COURIER_EXTERNAL, $order->courier_type);
+        $this->assertSame('450.50', $order->courier_cost);
+        $this->assertSame('External courier', $order->courierTypeLabel());
         $this->assertSame('GLV-778899', $order->tracking_reference);
         $this->assertNotNull($order->dispatched_at);
         $this->assertNull($order->delivered_at);
@@ -398,6 +403,10 @@ class AdminOrdersManagementTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('order.fulfilment.courier_name', 'Glovo Couriers')
+                ->where('order.fulfilment.courier_type', 'external')
+                ->where('order.fulfilment.courier_type_label', 'External courier')
+                ->where('order.fulfilment.courier_cost', 450.5)
+                ->where('order.fulfilment.courier_cost_label', 'KES 450.50')
                 ->where('order.fulfilment.tracking_reference', 'GLV-778899')
                 ->where('order.fulfilment.delivered_to', 'Wanjiku N.')
                 ->whereType('order.dispatched_at_label', 'string')
@@ -411,6 +420,53 @@ class AdminOrdersManagementTest extends TestCase
             ->assertSessionHas('error', "Order {$order->order_number} cannot be manually moved from Delivered to Cancelled.");
 
         $this->assertSame(Order::STATUS_DELIVERED, $order->fresh()->status);
+    }
+
+    public function test_dispatch_validates_courier_type_and_cost_before_saving(): void
+    {
+        $admin = $this->admin();
+        $variant = $this->makeVariant(['stock' => 10]);
+        $order = $this->placeOrder($variant, 1);
+        $this->settleOrder($order);
+        $order->refresh();
+
+        $url = route('admin.orders.show', ['order' => $order->order_number]);
+
+        $this->actingAs($admin)
+            ->patch(route('admin.orders.status', ['order' => $order->order_number]), ['status' => 'processing'])
+            ->assertSessionHas('success');
+
+        $this->actingAs($admin)
+            ->from($url)
+            ->patch(route('admin.orders.status', ['order' => $order->order_number]), [
+                'status' => 'dispatched',
+                'courier_name' => 'Fake Courier',
+                'courier_type' => 'drone',
+                'courier_cost' => -5,
+            ])
+            ->assertRedirect($url)
+            ->assertSessionHasErrors(['courier_type', 'courier_cost']);
+
+        $order->refresh();
+
+        $this->assertSame(Order::STATUS_PROCESSING, $order->status);
+        $this->assertNull($order->courier_type);
+        $this->assertNull($order->courier_cost);
+        $this->assertNull($order->courier_name);
+
+        $this->actingAs($admin)
+            ->patch(route('admin.orders.status', ['order' => $order->order_number]), [
+                'status' => 'dispatched',
+                'courier_type' => 'own_driver',
+                'courier_cost' => '0',
+            ])
+            ->assertSessionHas('success');
+
+        $order->refresh();
+
+        $this->assertSame(Order::STATUS_DISPATCHED, $order->status);
+        $this->assertSame(Order::COURIER_OWN_DRIVER, $order->courier_type);
+        $this->assertSame('0.00', $order->courier_cost);
     }
 
     public function test_delivery_defaults_the_recipient_to_the_delivery_address_name(): void

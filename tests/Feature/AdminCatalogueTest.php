@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Attribute;
 use App\Models\Category;
+use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductAttributeValue;
 use App\Models\ProductImage;
@@ -839,6 +841,134 @@ class AdminCatalogueTest extends TestCase
         $this->assertDatabaseMissing('attributes', ['id' => $attribute->id]);
     }
 
+    public function test_admin_can_preview_a_draft_product_with_all_variants_while_public_page_stays_hidden(): void
+    {
+        $admin = $this->admin();
+        $category = $this->category('Pod Kits');
+        $product = Product::factory()->draft()->create([
+            'category_id' => $category->id,
+            'name' => 'Draft Orbit Kit',
+            'slug' => 'draft-orbit-kit',
+        ]);
+        $inactive = ProductVariant::factory()->inactive()->create([
+            'product_id' => $product->id,
+            'name' => 'Retired colour',
+            'sku' => 'ORBIT-RETIRED',
+        ]);
+
+        $this->actingAs($admin)
+            ->get("/products/{$product->slug}")
+            ->assertNotFound();
+
+        $this->actingAs($admin)
+            ->get(route('admin.products.preview', $product))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Product')
+                ->where('preview', true)
+                ->where('edit_url', route('admin.products.edit', $product))
+                ->where('product.id', $product->id)
+                ->where('product.slug', 'draft-orbit-kit')
+                ->where('seo.noindex', true)
+                ->where('seo.canonical', route('admin.products.preview', $product))
+                ->has('product.variants', 2)
+                ->where('product.variants.1.id', $inactive->id)
+                ->where('product.variants.1.is_active', false));
+
+        $this->actingAs($admin)
+            ->get(route('admin.products.preview', $product))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('product.in_stock', true)
+                ->where('product.default_variant_id', fn ($id) => $id !== $inactive->id));
+    }
+
+    public function test_admin_cannot_delete_a_product_that_still_has_stock(): void
+    {
+        $admin = $this->admin();
+        $product = Product::factory()->create(['status' => Product::STATUS_DRAFT]);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.products.destroy', $product))
+            ->assertSessionHasErrors('product');
+
+        $this->assertDatabaseHas('products', ['id' => $product->id]);
+        $this->assertSame(1, $product->variants()->count());
+    }
+
+    public function test_admin_cannot_delete_a_product_linked_to_an_order_item(): void
+    {
+        $admin = $this->admin();
+        $product = Product::factory()->create(['status' => Product::STATUS_DRAFT]);
+        $variant = $product->variants()->firstOrFail();
+        $variant->update(['stock' => 0]);
+        $order = Order::factory()->create();
+
+        OrderItem::create([
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'product_variant_id' => $variant->id,
+            'product_name' => $product->name,
+            'variant_name' => $variant->name,
+            'sku' => $variant->sku,
+            'unit_price' => 2500,
+            'quantity' => 1,
+            'line_total' => 2500,
+        ]);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.products.destroy', $product))
+            ->assertSessionHasErrors('product');
+
+        $this->assertDatabaseHas('products', ['id' => $product->id]);
+        $this->assertDatabaseHas('order_items', ['product_id' => $product->id]);
+    }
+
+    public function test_admin_can_delete_an_unused_zero_stock_product_and_its_images(): void
+    {
+        $admin = $this->admin();
+        $product = Product::factory()->create(['status' => Product::STATUS_DRAFT]);
+        $variant = $product->variants()->firstOrFail();
+        $variant->update(['stock' => 0]);
+
+        $image = ProductImage::factory()->create([
+            'product_id' => $product->id,
+            'path' => 'catalogue/products/test/orbit',
+            'original_path' => 'catalogue/products/test/orbit-original.jpg',
+        ]);
+
+        $disk = Storage::disk('public');
+        $disk->put('catalogue/products/test/orbit-original.jpg', 'original');
+
+        foreach (CatalogueMedia::widths() as $width) {
+            foreach (['jpg', 'webp'] as $format) {
+                $disk->put(CatalogueMedia::derivativePath($image->path, $width, $format), 'derivative');
+            }
+        }
+
+        $this->actingAs($admin)
+            ->delete(route('admin.products.destroy', $product))
+            ->assertRedirect(route('admin.products.index'))
+            ->assertSessionHas('success', "Product “{$product->name}” deleted.");
+
+        $this->assertDatabaseMissing('products', ['id' => $product->id]);
+        $this->assertDatabaseMissing('product_variants', ['id' => $variant->id]);
+        $this->assertDatabaseMissing('product_images', ['id' => $image->id]);
+        $this->assertDatabaseHas('admin_activity_logs', [
+            'action' => 'product.deleted',
+            'subject_id' => null,
+        ]);
+
+        $log = \App\Models\AdminActivityLog::query()->where('action', 'product.deleted')->firstOrFail();
+        $this->assertSame($product->id, $log->properties['product_id'] ?? null);
+        $this->assertSame($product->slug, $log->properties['slug'] ?? null);
+        $this->assertSame(1, $log->properties['variants'] ?? null);
+
+        $disk->assertMissing('catalogue/products/test/orbit-original.jpg');
+        $disk->assertMissing(CatalogueMedia::derivativePath($image->path, 480, 'jpg'));
+        $disk->assertMissing(CatalogueMedia::derivativePath($image->path, 960, 'webp'));
+    }
+
     public function test_catalogue_admin_routes_enforce_roles_and_permissions(): void
     {
         $this->get('/admin/products')->assertRedirect('/login');
@@ -851,12 +981,24 @@ class AdminCatalogueTest extends TestCase
             $this->actingAs($customer)->get($url)->assertForbidden();
         }
 
+        $previewProduct = Product::factory()->draft()->create();
+        $this->actingAs($customer)
+            ->get(route('admin.products.preview', $previewProduct))
+            ->assertForbidden();
+        $this->actingAs($customer)
+            ->delete(route('admin.products.destroy', $previewProduct))
+            ->assertForbidden();
+
         $staff = User::factory()->create();
         $staff->assignRole('staff');
 
         foreach (['/admin/products', '/admin/products/create', '/admin/categories', '/admin/categories/create', '/admin/attributes', '/admin/attributes/create'] as $url) {
             $this->actingAs($staff)->get($url)->assertOk();
         }
+
+        $this->actingAs($staff)
+            ->get(route('admin.products.preview', $previewProduct))
+            ->assertOk();
 
         $this->actingAs($staff)->get('/admin/imports')->assertForbidden();
         $this->actingAs($staff)->get('/admin/imports/template')->assertForbidden();

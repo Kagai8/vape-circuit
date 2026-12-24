@@ -3,18 +3,24 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Mail\Customers\BulkMessageMail;
 use App\Models\CustomerNote;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Orders\OrderCommunicationService;
+use App\Services\Settings\StoreSettings;
+use App\Services\Sms\SmsCampaignService;
 use App\Support\Kes;
 use App\Support\TablePagination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class CustomerController extends Controller
 {
@@ -25,7 +31,7 @@ class CustomerController extends Controller
         Order::STATUS_DELIVERED,
     ];
 
-    public function index(Request $request): Response
+    public function index(Request $request, StoreSettings $settings): Response
     {
         $q = trim((string) $request->query('q', ''));
 
@@ -79,6 +85,11 @@ class CustomerController extends Controller
         return Inertia::render('admin/customers/index', [
             'customers' => $rows,
             'filters' => ['q' => $q],
+            'can_manage' => $request->user()?->can('customers.manage') ?? false,
+            'bulk_sms_url' => route('admin.customers.bulk-sms'),
+            'bulk_email_url' => route('admin.customers.bulk-email'),
+            'sms_configured' => $settings->smsConfigured(),
+            'sms_max_length' => (int) config('sms.max_length', 640),
         ]);
     }
 
@@ -213,5 +224,187 @@ class CustomerController extends Controller
         ]);
 
         return back()->with('success', "Receipt email queued to {$order->customer_email} ({$result['subject']}).");
+    }
+
+    public function bulkSms(Request $request, SmsCampaignService $campaigns, AuditLogger $audit): RedirectResponse
+    {
+        $maxLength = (int) config('sms.max_length', 640);
+
+        $validated = $request->validate([
+            'customers' => ['required', 'array', 'min:1', 'max:500'],
+            'customers.*' => ['string', 'max:190'],
+            'title' => ['nullable', 'string', 'max:120'],
+            'message' => ['required', 'string', 'min:3', 'max:'.$maxLength],
+        ], [
+            'customers.required' => 'Select at least one customer before sending an SMS.',
+            'customers.min' => 'Select at least one customer before sending an SMS.',
+            'customers.max' => 'Select up to 500 customers at a time.',
+            'message.required' => 'Write the SMS message before sending.',
+            'message.min' => 'Write a slightly longer SMS message.',
+            'message.max' => "Keep the SMS message under {$maxLength} characters.",
+            'title.max' => 'Keep the campaign name under 120 characters.',
+        ]);
+
+        $selected = $this->resolveSelectedCustomers($validated['customers']);
+
+        if ($selected === []) {
+            throw ValidationException::withMessages([
+                'customers' => 'None of the selected customers were found. Refresh the page and try again.',
+            ]);
+        }
+
+        $title = trim((string) ($validated['title'] ?? ''));
+        if ($title === '') {
+            $title = 'Customer SMS — '.now()->timezone(config('app.timezone'))->format('j M Y');
+        }
+
+        $campaign = $campaigns->createForSelectedCustomers(
+            $request->user(),
+            $title,
+            trim($validated['message']),
+            array_keys($selected),
+        );
+
+        $selectedCount = count($selected);
+        $recipientCount = $campaign->total_recipients;
+        $skipped = max(0, $selectedCount - $recipientCount);
+
+        $audit->record(
+            $request,
+            'customer.bulk_sms',
+            "Queued SMS campaign “{$campaign->title}” for {$recipientCount} selected customer".($recipientCount === 1 ? '' : 's'),
+            $campaign,
+            [
+                'campaign_id' => $campaign->id,
+                'title' => $campaign->title,
+                'selected_count' => $selectedCount,
+                'recipient_count' => $recipientCount,
+                'skipped_count' => $skipped,
+            ],
+        );
+
+        $message = "SMS campaign “{$campaign->title}” queued for {$recipientCount} recipient".($recipientCount === 1 ? '' : 's').'.';
+
+        if ($skipped > 0) {
+            $message .= " {$skipped} selected customer".($skipped === 1 ? ' was' : 's were').' skipped (no valid phone or opted out).';
+        }
+
+        return back()->with('success', $message);
+    }
+
+    public function bulkEmail(Request $request, AuditLogger $audit): RedirectResponse
+    {
+        $validated = $request->validate([
+            'customers' => ['required', 'array', 'min:1', 'max:500'],
+            'customers.*' => ['string', 'max:190'],
+            'subject' => ['required', 'string', 'min:2', 'max:150'],
+            'message' => ['required', 'string', 'min:2', 'max:5000'],
+        ], [
+            'customers.required' => 'Select at least one customer before sending an email.',
+            'customers.min' => 'Select at least one customer before sending an email.',
+            'customers.max' => 'Select up to 500 customers at a time.',
+            'subject.required' => 'Write an email subject before sending.',
+            'subject.min' => 'Write a slightly longer email subject.',
+            'subject.max' => 'Keep the email subject under 150 characters.',
+            'message.required' => 'Write the email message before sending.',
+            'message.min' => 'Write a slightly longer email message.',
+            'message.max' => 'Keep the email message under 5000 characters.',
+        ]);
+
+        $selected = $this->resolveSelectedCustomers($validated['customers']);
+
+        if ($selected === []) {
+            throw ValidationException::withMessages([
+                'customers' => 'None of the selected customers were found. Refresh the page and try again.',
+            ]);
+        }
+
+        $subject = trim($validated['subject']);
+        $body = trim(str_replace(["\r\n", "\r"], "\n", $validated['message']));
+        $queued = 0;
+        $failed = 0;
+
+        foreach ($selected as $customer) {
+            try {
+                Mail::to($customer['email'])->queue(new BulkMessageMail(
+                    $customer['name'],
+                    $subject,
+                    $body,
+                ));
+                $queued++;
+            } catch (Throwable $exception) {
+                report($exception);
+                $failed++;
+            }
+        }
+
+        $audit->record(
+            $request,
+            'customer.bulk_email',
+            "Queued bulk email “{$subject}” for {$queued} selected customer".($queued === 1 ? '' : 's'),
+            null,
+            [
+                'subject' => $subject,
+                'selected_count' => count($selected),
+                'queued_count' => $queued,
+                'failed_count' => $failed,
+            ],
+        );
+
+        if ($queued === 0) {
+            return back()->with('error', 'Email could not be queued for the selected customers. Check the mail settings and try again.');
+        }
+
+        if ($failed > 0) {
+            return back()->with('warning', "Email queued for {$queued} customer".($queued === 1 ? '' : 's').", but {$failed} could not be queued. Subject: “{$subject}”.");
+        }
+
+        return back()->with(
+            'success',
+            "Email queued for {$queued} customer".($queued === 1 ? '' : 's')." with subject “{$subject}”. Emails can take a minute and may land in Spam/Junk — ask customers to check there.",
+        );
+    }
+
+    /**
+     * @param  array<int, mixed>  $keys
+     * @return array<string, array{email: string, name: string, phone: string}>
+     */
+    private function resolveSelectedCustomers(array $keys): array
+    {
+        $emails = array_values(array_unique(array_filter(array_map(
+            static fn ($key): string => strtolower(trim((string) $key)),
+            $keys,
+        ), static fn (string $email): bool => $email !== '')));
+
+        if ($emails === []) {
+            return [];
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($emails), '?'));
+
+        $orders = Order::query()
+            ->whereRaw("lower(customer_email) in ({$placeholders})", $emails)
+            ->orderByRaw('coalesce(placed_at, created_at) desc')
+            ->orderByDesc('id')
+            ->get(['customer_email', 'customer_name', 'customer_phone']);
+
+        $customers = [];
+
+        foreach ($orders as $order) {
+            $email = trim((string) $order->customer_email);
+            $key = strtolower($email);
+
+            if ($key === '' || isset($customers[$key])) {
+                continue;
+            }
+
+            $customers[$key] = [
+                'email' => $email,
+                'name' => trim((string) $order->customer_name),
+                'phone' => trim((string) $order->customer_phone),
+            ];
+        }
+
+        return $customers;
     }
 }

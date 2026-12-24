@@ -148,6 +148,18 @@ const catalogueNav: Array<{
     match: (pathname: string) => boolean;
 }> = [
     {
+        label: 'Categories',
+        href: '/admin/categories',
+        permission: 'categories.view',
+        match: (pathname) => pathname.startsWith('/admin/categories'),
+    },
+    {
+        label: 'Attributes',
+        href: '/admin/attributes',
+        permission: 'products.view',
+        match: (pathname) => pathname.startsWith('/admin/attributes'),
+    },
+    {
         label: 'Products',
         href: '/admin/products',
         permission: 'products.view',
@@ -160,18 +172,6 @@ const catalogueNav: Array<{
         href: '/admin/stock',
         permission: 'stock.adjust',
         match: (pathname) => pathname.startsWith('/admin/stock'),
-    },
-    {
-        label: 'Categories',
-        href: '/admin/categories',
-        permission: 'categories.view',
-        match: (pathname) => pathname.startsWith('/admin/categories'),
-    },
-    {
-        label: 'Attributes',
-        href: '/admin/attributes',
-        permission: 'products.view',
-        match: (pathname) => pathname.startsWith('/admin/attributes'),
     },
     {
         label: 'CSV import',

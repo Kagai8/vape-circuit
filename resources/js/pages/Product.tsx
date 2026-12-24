@@ -18,6 +18,8 @@ import { toast } from 'sonner';
 interface ProductPageProps {
     product: ProductDetail;
     seo: SeoPayload;
+    preview?: boolean;
+    edit_url?: string | null;
 }
 
 function initialSelection(product: ProductDetail): Record<string, number> {
@@ -88,7 +90,12 @@ function descriptionParagraphs(description: string | null): string[] {
         .filter((part) => part !== '');
 }
 
-export default function Product({ product, seo }: ProductPageProps) {
+export default function Product({
+    product,
+    seo,
+    preview = false,
+    edit_url = null,
+}: ProductPageProps) {
     const { storefront } = usePage<SharedPageProps>().props;
     const contactEmail = storefront.contact.email;
     const { openCart } = useCartUI();
@@ -125,7 +132,7 @@ export default function Product({ product, seo }: ProductPageProps) {
     const variantPrice = variant?.price;
 
     useEffect(() => {
-        if (variantId == null || variantPrice == null) {
+        if (preview || variantId == null || variantPrice == null) {
             return;
         }
 
@@ -145,6 +152,7 @@ export default function Product({ product, seo }: ProductPageProps) {
         variantSku,
         variantName,
         variantPrice,
+        preview,
     ]);
 
     const isValueAvailable = (groupId: number, valueId: number): boolean => {
@@ -164,7 +172,7 @@ export default function Product({ product, seo }: ProductPageProps) {
 
     const inStock = variant?.in_stock ?? false;
     const lowStock = inStock && variant != null && variant.stock <= 5;
-    const canAdd = variant != null && inStock && variant.is_active;
+    const canAdd = !preview && variant != null && inStock && variant.is_active;
     const addToCart = () => {
         if (!variant || !canAdd || adding) {
             return;
@@ -177,6 +185,10 @@ export default function Product({ product, seo }: ProductPageProps) {
             {
                 preserveScroll: true,
                 onSuccess: () => {
+                    if (preview) {
+                        return;
+                    }
+
                     trackAddToCart({
                         item_id: variant.sku || String(variant.id),
                         item_name: product.name,
@@ -232,6 +244,30 @@ export default function Product({ product, seo }: ProductPageProps) {
             />
 
             <div className="vc-surface">
+                {preview && (
+                    <div className="vc-preview-banner" role="status">
+                        <div className="vc-wrap vc-preview-banner-inner">
+                            <div className="vc-preview-banner-copy">
+                                <span className="vc-preview-tag">
+                                    Admin preview
+                                </span>
+                                <span>
+                                    This is how “{product.name}” will look on
+                                    the shop. Add to cart is disabled while
+                                    previewing.
+                                </span>
+                            </div>
+                            {edit_url && (
+                                <Link
+                                    href={edit_url}
+                                    className="vc-preview-back"
+                                >
+                                    ← Back to edit product
+                                </Link>
+                            )}
+                        </div>
+                    </div>
+                )}
                 <div className="vc-pdp vc-wrap" id="top">
                     <nav aria-label="Breadcrumb" className="vc-cat-crumbs">
                         {product.breadcrumbs.map((crumb, index) => {
@@ -437,7 +473,9 @@ export default function Product({ product, seo }: ProductPageProps) {
                                     aria-disabled={!canAdd || adding}
                                     onClick={addToCart}
                                 >
-                                    {adding ? (
+                                    {preview ? (
+                                        'Preview only'
+                                    ) : adding ? (
                                         <>
                                             <Spinner />
                                             Adding…

@@ -17,6 +17,7 @@ final readonly class DeliveryQuote
         public int $etaMaxMinutes,
         public CarbonImmutable $expiresAt,
         public ?string $etaLabelOverride = null,
+        public ?float $distanceKm = null,
     ) {}
 
     public function etaLabel(): string
@@ -53,6 +54,7 @@ final readonly class DeliveryQuote
             'eta_max' => $this->etaMaxMinutes,
             'eta_label' => $this->etaLabel(),
             'expires_at' => $this->expiresAt->toIso8601String(),
+            'distance_km' => $this->distanceKm !== null ? round($this->distanceKm, 1) : null,
         ];
     }
 }

@@ -110,6 +110,8 @@ export function OrderActionDialog({
 }: OrderActionDialogProps) {
     const [note, setNote] = useState('');
     const [courierName, setCourierName] = useState('');
+    const [courierType, setCourierType] = useState('');
+    const [courierCost, setCourierCost] = useState('');
     const [trackingReference, setTrackingReference] = useState('');
     const [deliveredTo, setDeliveredTo] = useState('');
     const [restock, setRestock] = useState(true);
@@ -125,6 +127,8 @@ export function OrderActionDialog({
 
         setNote('');
         setCourierName('');
+        setCourierType('');
+        setCourierCost('');
         setTrackingReference('');
         setDeliveredTo('');
         setRestock(true);
@@ -179,6 +183,9 @@ export function OrderActionDialog({
                     status: target,
                     note: note.trim() || null,
                     courier_name: courierName.trim() || null,
+                    courier_type: courierType || null,
+                    courier_cost:
+                        courierCost.trim() !== '' ? Number(courierCost) : null,
                     tracking_reference: trackingReference.trim() || null,
                     delivered_to: deliveredTo.trim() || null,
                 },
@@ -297,8 +304,7 @@ export function OrderActionDialog({
                                     <p className="text-[13px] text-ink">
                                         {isPickup
                                             ? 'Store pickup'
-                                            : order.delivery.destination ||
-                                              '—'}
+                                            : order.delivery.destination || '—'}
                                     </p>
                                 </div>
                             </div>
@@ -313,9 +319,7 @@ export function OrderActionDialog({
                                     ? 'No delivery fee'
                                     : `Delivery ${order.delivery.fee_label}`}
                             </span>
-                            <span>
-                                Payment: {order.payment_method_label}
-                            </span>
+                            <span>Payment: {order.payment_method_label}</span>
                             {order.delivery.eta_label && (
                                 <span>ETA {order.delivery.eta_label}</span>
                             )}
@@ -333,8 +337,52 @@ export function OrderActionDialog({
                     {action === 'status' && target === 'dispatched' && (
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Field
+                                label="Courier type (optional)"
+                                htmlFor="modal-courier-type"
+                                error={errors.courier_type}
+                            >
+                                <select
+                                    id="modal-courier-type"
+                                    value={courierType}
+                                    onChange={(event) =>
+                                        setCourierType(event.target.value)
+                                    }
+                                    className="h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink transition-colors focus-visible:border-electric-500 focus-visible:ring-4 focus-visible:ring-electric-500/12 focus-visible:outline-none"
+                                >
+                                    <option value="">
+                                        Select courier type…
+                                    </option>
+                                    <option value="own_driver">
+                                        Own driver
+                                    </option>
+                                    <option value="external">
+                                        External courier
+                                    </option>
+                                </select>
+                            </Field>
+                            <Field
+                                label="Courier cost (KSh, optional)"
+                                htmlFor="modal-courier-cost"
+                                error={errors.courier_cost}
+                                hint="Internal only — customers never see this cost."
+                            >
+                                <Input
+                                    id="modal-courier-cost"
+                                    type="number"
+                                    min={0}
+                                    step="0.01"
+                                    inputMode="decimal"
+                                    value={courierCost}
+                                    onChange={(event) =>
+                                        setCourierCost(event.target.value)
+                                    }
+                                    placeholder="e.g. 250"
+                                />
+                            </Field>
+                            <Field
                                 label="Courier / rider (optional)"
                                 htmlFor="modal-courier"
+                                error={errors.courier_name}
                             >
                                 <Input
                                     id="modal-courier"
@@ -343,15 +391,16 @@ export function OrderActionDialog({
                                         setCourierName(event.target.value)
                                     }
                                     placeholder={
-                                        isPickup
-                                            ? 'Store team'
-                                            : 'Uber Direct / own driver'
+                                        courierType === 'own_driver'
+                                            ? 'Own rider name'
+                                            : 'e.g. Bolt, Uber, Wells Fargo'
                                     }
                                 />
                             </Field>
                             <Field
                                 label="Tracking reference (optional)"
                                 htmlFor="modal-tracking"
+                                error={errors.tracking_reference}
                             >
                                 <Input
                                     id="modal-tracking"
@@ -440,7 +489,7 @@ export function OrderActionDialog({
 
                     {action === 'cancel' &&
                         order.actions.has_captured_payment && (
-                            <p className="flex items-start gap-2 rounded-xl border border-warning-200 bg-warning-50 p-3 text-xs text-warning-700">
+                            <p className="border-warning-200 flex items-start gap-2 rounded-xl border bg-warning-50 p-3 text-xs text-warning-700">
                                 <AlertTriangle
                                     aria-hidden="true"
                                     className="mt-0.5 size-4 shrink-0"
@@ -488,9 +537,7 @@ export function OrderActionDialog({
                         </Button>
                         <Button
                             type="submit"
-                            variant={
-                                action === 'cancel' ? 'danger' : 'primary'
-                            }
+                            variant={action === 'cancel' ? 'danger' : 'primary'}
                             disabled={processing}
                         >
                             {processing

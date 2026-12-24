@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
+use App\Http\Controllers\Auth\VerifyEmailController;
 use App\Actions\Fortify\ResetUserPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -78,11 +79,23 @@ class FortifyServiceProvider extends ServiceProvider
         });
 
         $this->app->booted(function (): void {
-            $throttledRoutes = ['password.email', 'password.update'];
-
             foreach (Route::getRoutes()->getRoutes() as $route) {
-                if (in_array($route->getName(), $throttledRoutes, true)) {
+                if (in_array($route->getName(), ['password.email', 'password.update'], true)) {
                     $route->middleware('throttle:password-reset');
+                }
+
+                // Verification links are opened straight from an email, often
+                // in a browser where the user is not signed in yet. Keep the
+                // signed link and throttle, but drop the auth wall and verify +
+                // sign in ourselves.
+                if ($route->getName() === 'verification.verify') {
+                    $route->uses(VerifyEmailController::class);
+                    $action = $route->getAction();
+                    $action['middleware'] = array_values(array_filter(
+                        (array) ($action['middleware'] ?? []),
+                        static fn ($middleware): bool => ! (is_string($middleware) && str_starts_with($middleware, 'auth')),
+                    ));
+                    $route->setAction($action);
                 }
             }
         });

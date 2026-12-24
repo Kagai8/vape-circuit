@@ -54,10 +54,13 @@ export default function VerifyEmail({
                             <span className="font-semibold break-all text-ink">
                                 {email}
                             </span>
-                            . Open the email and click the link to continue.
+                            . Open the email and click the button to verify — it signs
+                            you in automatically, even if this browser is signed
+                            out. If your email app blocks the button, paste the
+                            link underneath it instead.
                         </>
                     ) : (
-                        'We sent a verification link to your email address. Open the email and click the link to continue.'
+                        'We sent a verification link to your email address. Open the email and click the button to verify — it signs you in automatically, even if this browser is signed out.'
                     )}
                 </Alert>
 
@@ -81,7 +84,9 @@ export default function VerifyEmail({
                         )}
                     </Button>
                     <p className="text-center text-xs leading-relaxed text-muted">
-                        Didn’t get it? Check spam, or wait a minute before
+                        Didn’t get it? Check your <strong className="font-semibold text-ink-soft">Spam</strong>{' '}
+                        or <strong className="font-semibold text-ink-soft">Junk</strong>{' '}
+                        folder and mark it “Not spam”, or wait a minute before
                         requesting another link.
                     </p>
                 </form>

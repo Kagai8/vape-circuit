@@ -85,6 +85,7 @@ class HandleInertiaRequests extends Middleware
                 'error' => $session?->get('error'),
                 'warning' => $session?->get('warning'),
                 'info' => $session?->get('info'),
+                'detail' => $session?->get('flash_detail'),
             ],
             'cart' => $session === null
                 ? $this->cartService->snapshot(null)

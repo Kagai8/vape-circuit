@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import AdminLayout from '@/layouts/admin-layout';
+import { formatPickupAddress } from '@/lib/pickup';
 import { Link, useForm } from '@inertiajs/react';
 import { ArrowLeft, Plus, ReceiptText, Trash2 } from 'lucide-react';
 import { useMemo, type FormEvent } from 'react';
@@ -44,7 +45,9 @@ interface OrdersCreateProps {
     pickup: {
         name: string;
         phone: string;
+        building?: string;
         address: string;
+        area?: string;
         city: string;
     };
     delivery_provider: {
@@ -537,7 +540,7 @@ export default function OrdersCreate({
                                                             {method ===
                                                             'delivery'
                                                                 ? `${delivery_provider.label} · default ${kes(delivery_provider.fee)}`
-                                                                : `${pickup.name} · ${pickup.address}, ${pickup.city}`}
+                                                                : `${pickup.name} · ${formatPickupAddress(pickup)}`}
                                                         </span>
                                                     </span>
                                                 </label>
@@ -898,6 +901,9 @@ export default function OrdersCreate({
                                             <span className="mt-0.5 block text-xs text-muted">
                                                 Sends the receipt / status email
                                                 and order SMS (if enabled).
+                                                Remind the customer to check
+                                                Spam or Junk and mark Vape
+                                                Circuit as “Not spam”.
                                             </span>
                                         </span>
                                     </label>

@@ -201,6 +201,50 @@ class AuthenticationTest extends TestCase
         $this->assertNotNull($user->fresh()?->email_verified_at);
     }
 
+    public function test_guest_can_verify_their_email_from_a_signed_link_and_is_signed_in(): void
+    {
+        $user = User::factory()->unverified()->create();
+
+        $url = URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), [
+            'id' => $user->id,
+            'hash' => sha1($user->email),
+        ]);
+
+        $this->get($url)
+            ->assertRedirect('/account?verified=1')
+            ->assertSessionHas('success', 'Email verified — welcome to Vape Circuit.');
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertNotNull($user->fresh()?->email_verified_at);
+    }
+
+    public function test_guest_verification_link_with_an_invalid_signature_is_rejected(): void
+    {
+        $user = User::factory()->unverified()->create();
+
+        $this->get("/email/verify/{$user->id}/".sha1($user->email))
+            ->assertForbidden();
+
+        $this->assertGuest();
+        $this->assertNull($user->fresh()?->email_verified_at);
+    }
+
+    public function test_verification_link_for_an_already_verified_user_says_so(): void
+    {
+        $user = User::factory()->create();
+
+        $url = URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), [
+            'id' => $user->id,
+            'hash' => sha1($user->email),
+        ]);
+
+        $this->get($url)
+            ->assertRedirect('/account?verified=1')
+            ->assertSessionHas('success', 'Your email is already verified.');
+
+        $this->assertAuthenticatedAs($user);
+    }
+
     public function test_verification_link_with_an_invalid_signature_is_rejected(): void
     {
         $user = User::factory()->unverified()->create();

@@ -93,6 +93,8 @@ export default function OrdersIndex({
     const [bulkAction, setBulkAction] = useState('processing');
     const [bulkNote, setBulkNote] = useState('');
     const [courierName, setCourierName] = useState('');
+    const [courierType, setCourierType] = useState('');
+    const [courierCost, setCourierCost] = useState('');
     const [trackingReference, setTrackingReference] = useState('');
     const [deliveredTo, setDeliveredTo] = useState('');
     const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -247,6 +249,9 @@ export default function OrdersIndex({
                 action: bulkAction,
                 note: bulkNote.trim() || null,
                 courier_name: courierName.trim() || null,
+                courier_type: courierType || null,
+                courier_cost:
+                    courierCost.trim() !== '' ? Number(courierCost) : null,
                 tracking_reference: trackingReference.trim() || null,
                 delivered_to: deliveredTo.trim() || null,
             },
@@ -258,6 +263,8 @@ export default function OrdersIndex({
                     setSelected([]);
                     setBulkNote('');
                     setCourierName('');
+                    setCourierType('');
+                    setCourierCost('');
                     setTrackingReference('');
                     setDeliveredTo('');
                 },
@@ -475,10 +482,57 @@ export default function OrdersIndex({
                             </div>
                             <div>
                                 <label
+                                    htmlFor="bulk-courier-type"
+                                    className="mb-1 block text-xs font-semibold text-ink-soft"
+                                >
+                                    Courier type
+                                </label>
+                                <select
+                                    id="bulk-courier-type"
+                                    value={courierType}
+                                    onChange={(event) =>
+                                        setCourierType(event.target.value)
+                                    }
+                                    className={`${selectClass} h-10`}
+                                >
+                                    <option value="">
+                                        Select courier type…
+                                    </option>
+                                    <option value="own_driver">
+                                        Own driver
+                                    </option>
+                                    <option value="external">
+                                        External courier
+                                    </option>
+                                </select>
+                            </div>
+                            <div>
+                                <label
+                                    htmlFor="bulk-courier-cost"
+                                    className="mb-1 block text-xs font-semibold text-ink-soft"
+                                >
+                                    Courier cost (KSh)
+                                </label>
+                                <Input
+                                    id="bulk-courier-cost"
+                                    type="number"
+                                    min={0}
+                                    step="0.01"
+                                    inputMode="decimal"
+                                    value={courierCost}
+                                    onChange={(event) =>
+                                        setCourierCost(event.target.value)
+                                    }
+                                    placeholder="e.g. 250"
+                                    className="h-10"
+                                />
+                            </div>
+                            <div>
+                                <label
                                     htmlFor="bulk-courier"
                                     className="mb-1 block text-xs font-semibold text-ink-soft"
                                 >
-                                    Courier (optional)
+                                    Courier name (optional)
                                 </label>
                                 <Input
                                     id="bulk-courier"
@@ -486,47 +540,43 @@ export default function OrdersIndex({
                                     onChange={(event) =>
                                         setCourierName(event.target.value)
                                     }
-                                    placeholder="Uber / own driver / rider"
+                                    placeholder="e.g. Bolt, Uber, rider name"
                                     className="h-10"
                                 />
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                    <label
-                                        htmlFor="bulk-tracking"
-                                        className="mb-1 block text-xs font-semibold text-ink-soft"
-                                    >
-                                        Tracking
-                                    </label>
-                                    <Input
-                                        id="bulk-tracking"
-                                        value={trackingReference}
-                                        onChange={(event) =>
-                                            setTrackingReference(
-                                                event.target.value,
-                                            )
-                                        }
-                                        placeholder="Ref"
-                                        className="h-10"
-                                    />
-                                </div>
-                                <div>
-                                    <label
-                                        htmlFor="bulk-delivered-to"
-                                        className="mb-1 block text-xs font-semibold text-ink-soft"
-                                    >
-                                        Received by
-                                    </label>
-                                    <Input
-                                        id="bulk-delivered-to"
-                                        value={deliveredTo}
-                                        onChange={(event) =>
-                                            setDeliveredTo(event.target.value)
-                                        }
-                                        placeholder="Name"
-                                        className="h-10"
-                                    />
-                                </div>
+                            <div>
+                                <label
+                                    htmlFor="bulk-tracking"
+                                    className="mb-1 block text-xs font-semibold text-ink-soft"
+                                >
+                                    Tracking (optional)
+                                </label>
+                                <Input
+                                    id="bulk-tracking"
+                                    value={trackingReference}
+                                    onChange={(event) =>
+                                        setTrackingReference(event.target.value)
+                                    }
+                                    placeholder="Rider or parcel ref"
+                                    className="h-10"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    htmlFor="bulk-delivered-to"
+                                    className="mb-1 block text-xs font-semibold text-ink-soft"
+                                >
+                                    Received by (optional)
+                                </label>
+                                <Input
+                                    id="bulk-delivered-to"
+                                    value={deliveredTo}
+                                    onChange={(event) =>
+                                        setDeliveredTo(event.target.value)
+                                    }
+                                    placeholder="Name"
+                                    className="h-10"
+                                />
                             </div>
                         </div>
                         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -541,8 +591,9 @@ export default function OrdersIndex({
                                     : `Apply to ${selected.length} order${selected.length === 1 ? '' : 's'}`}
                             </Button>
                             <span className="text-xs text-muted">
-                                Courier and tracking are saved when marking
-                                dispatched; received-by when marking delivered.
+                                Courier type, name, tracking and internal cost
+                                are saved when marking dispatched; received-by
+                                when marking delivered.
                             </span>
                         </div>
                     </Card>

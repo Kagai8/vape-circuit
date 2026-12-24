@@ -91,7 +91,9 @@ class EnquiryTest extends TestCase
             ->where('pickup', [
                 'name' => 'Vape Circuit Store',
                 'phone' => '+254711223344',
+                'building' => '',
                 'address' => 'Westlands Road, Westlands',
+                'area' => '',
                 'city' => 'Nairobi',
             ])
             ->where('seo.title', 'Contact us')

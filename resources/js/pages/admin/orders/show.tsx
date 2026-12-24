@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import AdminLayout from '@/layouts/admin-layout';
+import { formatPickupAddress } from '@/lib/pickup';
 import { Link, router, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
@@ -173,6 +174,10 @@ interface AdminOrderDetail {
     refunded_at_label: string | null;
     fulfilment: {
         courier_name: string | null;
+        courier_type: string | null;
+        courier_type_label: string | null;
+        courier_cost: number | null;
+        courier_cost_label: string | null;
         tracking_reference: string | null;
         delivered_to: string | null;
     };
@@ -302,6 +307,8 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
         status: manualTargets[0]?.value ?? '',
         note: '',
         courier_name: '',
+        courier_type: '',
+        courier_cost: '',
         tracking_reference: '',
         delivered_to: '',
         restock: true,
@@ -360,6 +367,8 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                 statusForm.reset(
                     'note',
                     'courier_name',
+                    'courier_type',
+                    'courier_cost',
                     'tracking_reference',
                     'delivered_to',
                 ),
@@ -815,6 +824,12 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                     </div>
                                 </CardHeader>
                                 <CardContent>
+                                    <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                                        Emails can land in Spam or Junk. When
+                                        you resend or send an update, ask the
+                                        customer to check there and mark Vape
+                                        Circuit as “Not spam”.
+                                    </p>
                                     {order.communications.length === 0 ? (
                                         <p className="rounded-xl border border-dashed border-line-strong bg-surface-subtle/60 px-4 py-5 text-center text-sm text-muted">
                                             No emails or SMS have been recorded
@@ -1270,6 +1285,108 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                             the customer’s order
                                                             page.
                                                         </p>
+                                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                                            <div className="grid grid-cols-1 gap-1.5">
+                                                                <Label htmlFor="courier-type">
+                                                                    Courier type
+                                                                    (optional)
+                                                                </Label>
+                                                                <select
+                                                                    id="courier-type"
+                                                                    value={
+                                                                        statusForm
+                                                                            .data
+                                                                            .courier_type
+                                                                    }
+                                                                    onChange={(
+                                                                        event,
+                                                                    ) =>
+                                                                        statusForm.setData(
+                                                                            'courier_type',
+                                                                            event
+                                                                                .target
+                                                                                .value,
+                                                                        )
+                                                                    }
+                                                                    className={
+                                                                        selectClass
+                                                                    }
+                                                                >
+                                                                    <option value="">
+                                                                        Select
+                                                                        courier
+                                                                        type…
+                                                                    </option>
+                                                                    <option value="own_driver">
+                                                                        Own
+                                                                        driver
+                                                                    </option>
+                                                                    <option value="external">
+                                                                        External
+                                                                        courier
+                                                                    </option>
+                                                                </select>
+                                                                {statusForm
+                                                                    .errors
+                                                                    .courier_type && (
+                                                                    <p className="text-xs font-medium text-danger-700">
+                                                                        {
+                                                                            statusForm
+                                                                                .errors
+                                                                                .courier_type
+                                                                        }
+                                                                    </p>
+                                                                )}
+                                                            </div>
+                                                            <div className="grid grid-cols-1 gap-1.5">
+                                                                <Label htmlFor="courier-cost">
+                                                                    Courier cost
+                                                                    (KSh,
+                                                                    optional)
+                                                                </Label>
+                                                                <Input
+                                                                    id="courier-cost"
+                                                                    type="number"
+                                                                    min={0}
+                                                                    step="0.01"
+                                                                    inputMode="decimal"
+                                                                    value={
+                                                                        statusForm
+                                                                            .data
+                                                                            .courier_cost
+                                                                    }
+                                                                    onChange={(
+                                                                        event,
+                                                                    ) =>
+                                                                        statusForm.setData(
+                                                                            'courier_cost',
+                                                                            event
+                                                                                .target
+                                                                                .value,
+                                                                        )
+                                                                    }
+                                                                    placeholder="e.g. 250"
+                                                                />
+                                                                <p className="text-[11.5px] leading-relaxed text-muted">
+                                                                    Internal
+                                                                    only —
+                                                                    customers
+                                                                    never see
+                                                                    this cost.
+                                                                </p>
+                                                                {statusForm
+                                                                    .errors
+                                                                    .courier_cost && (
+                                                                    <p className="text-xs font-medium text-danger-700">
+                                                                        {
+                                                                            statusForm
+                                                                                .errors
+                                                                                .courier_cost
+                                                                        }
+                                                                    </p>
+                                                                )}
+                                                            </div>
+                                                        </div>
                                                         <div className="grid grid-cols-1 gap-1.5">
                                                             <Label htmlFor="courier-name">
                                                                 Courier name
@@ -1293,7 +1410,14 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                                     )
                                                                 }
                                                                 maxLength={120}
-                                                                placeholder="e.g. Bolt, Uber, Wells Fargo"
+                                                                placeholder={
+                                                                    statusForm
+                                                                        .data
+                                                                        .courier_type ===
+                                                                    'own_driver'
+                                                                        ? 'Own rider name'
+                                                                        : 'e.g. Bolt, Uber, Wells Fargo'
+                                                                }
                                                             />
                                                             {statusForm.errors
                                                                 .courier_name && (
@@ -2098,10 +2222,7 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                             <MetaItem label="Store pickup details">
                                                 {pickup.name ?? 'Vape Circuit'}
                                                 <br />
-                                                {pickup.address}
-                                                {pickup.city
-                                                    ? `, ${pickup.city}`
-                                                    : ''}
+                                                {formatPickupAddress(pickup)}
                                                 {pickup.phone && (
                                                     <>
                                                         <br />
@@ -2126,10 +2247,26 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                             )}
                                         </MetaItem>
                                         {(order.fulfilment.courier_name ||
+                                            order.fulfilment.courier_type ||
+                                            order.fulfilment.courier_cost !==
+                                                null ||
                                             order.fulfilment
                                                 .tracking_reference) && (
                                             <MetaItem label="Courier">
                                                 <span className="grid grid-cols-1 gap-2">
+                                                    {order.fulfilment
+                                                        .courier_type_label && (
+                                                        <span>
+                                                            Type:{' '}
+                                                            <strong className="font-semibold">
+                                                                {
+                                                                    order
+                                                                        .fulfilment
+                                                                        .courier_type_label
+                                                                }
+                                                            </strong>
+                                                        </span>
+                                                    )}
                                                     <span className="inline-flex items-center gap-1.5">
                                                         <Truck
                                                             aria-hidden="true"
@@ -2192,6 +2329,22 @@ export default function OrderShow({ order, actions }: OrderShowProps) {
                                                                 />
                                                                 Copy
                                                             </button>
+                                                        </span>
+                                                    )}
+                                                    {order.fulfilment
+                                                        .courier_cost_label && (
+                                                        <span>
+                                                            Courier cost:{' '}
+                                                            <strong className="font-semibold">
+                                                                {
+                                                                    order
+                                                                        .fulfilment
+                                                                        .courier_cost_label
+                                                                }
+                                                            </strong>{' '}
+                                                            <span className="text-[11.5px] text-muted">
+                                                                (internal only)
+                                                            </span>
                                                         </span>
                                                     )}
                                                 </span>

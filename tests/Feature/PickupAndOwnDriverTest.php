@@ -144,7 +144,9 @@ class PickupAndOwnDriverTest extends TestCase
             ->where('delivery_options.pickup', [
                 'name' => 'Vape Circuit Store',
                 'phone' => '+254711223344',
+                'building' => '',
                 'address' => 'Westlands Road, Westlands',
+                'area' => '',
                 'city' => 'Nairobi',
             ]));
 
@@ -284,6 +286,64 @@ class PickupAndOwnDriverTest extends TestCase
                 ->where('order.delivery.pickup.name', 'Vape Circuit Store')
                 ->where('order.address.pickup', true)
                 ->where('order.address.store.name', 'Vape Circuit Store'));
+    }
+
+    public function test_pickup_details_include_building_and_area_on_checkout_orders_and_emails(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+
+        app(StoreSettings::class)->setMany([
+            'pickup.building' => 'Bihi Towers',
+            'pickup.address' => 'Moi Avenue',
+            'pickup.area' => 'Westlands',
+        ]);
+
+        $variant = $this->variant(['stock' => 5, 'price' => 2500]);
+        $this->addToCart($variant, 1);
+
+        $this->get('/checkout')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Checkout')
+            ->where('delivery_options.pickup', [
+                'name' => 'Vape Circuit Store',
+                'phone' => '+254711223344',
+                'building' => 'Bihi Towers',
+                'address' => 'Moi Avenue',
+                'area' => 'Westlands',
+                'city' => 'Nairobi',
+            ]));
+
+        $response = $this->post('/checkout', $this->pickupPayload());
+        $response->assertSessionHasNoErrors();
+        $location = (string) $response->headers->get('Location');
+
+        $order = Order::query()->sole();
+        $address = $order->delivery_address;
+
+        $this->assertTrue($address['pickup']);
+        $this->assertSame('Bihi Towers', $address['building']);
+        $this->assertSame('Moi Avenue', $address['line1']);
+        $this->assertSame('Westlands', $address['area']);
+        $this->assertSame('Nairobi', $address['city']);
+        $this->assertSame('Bihi Towers, Moi Avenue, Westlands, Nairobi', $address['formatted']);
+        $this->assertSame('Bihi Towers', $address['store']['building']);
+        $this->assertSame('Westlands', $address['store']['area']);
+
+        $quote = $order->delivery_quote;
+        $this->assertSame('Bihi Towers', $quote['pickup']['building']);
+        $this->assertSame('Westlands', $quote['pickup']['area']);
+        $this->assertSame('Moi Avenue', $quote['pickup']['address']);
+
+        $this->get($location)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('OrderConfirmation')
+            ->where('order.address.formatted', 'Bihi Towers, Moi Avenue, Westlands, Nairobi')
+            ->where('order.address.building', 'Bihi Towers')
+            ->where('order.address.area', 'Westlands'));
+
+        $receivedHtml = (new OrderReceivedMail($order, $location))->render();
+        $this->assertStringContainsString('Bihi Towers, Moi Avenue, Westlands, Nairobi', $receivedHtml);
+
+        $alertHtml = (new NewOrderAdminAlert($order))->render();
+        $this->assertStringContainsString('Bihi Towers, Moi Avenue, Westlands, Nairobi', $alertHtml);
     }
 
     public function test_customer_account_order_and_invoice_show_pickup_instead_of_delivery(): void

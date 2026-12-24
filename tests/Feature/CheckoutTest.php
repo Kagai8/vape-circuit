@@ -151,6 +151,62 @@ class CheckoutTest extends TestCase
         ]))->assertStatus(422)->assertJsonValidationErrors(['address_line1', 'city', 'postal_code']);
     }
 
+    public function test_quote_endpoint_changes_the_delivery_fee_based_on_location_distance(): void
+    {
+        $variant = $this->variant();
+        $this->addToGuestCart($variant, 2);
+
+        $near = $this->postJson('/checkout/quote', $this->addressPayload([
+            'latitude' => -1.2570,
+            'longitude' => 36.8065,
+        ]));
+
+        $near->assertOk()
+            ->assertJsonPath('quote.fee', 355.6)
+            ->assertJsonPath('quote.fee_label', 'KES 355.60')
+            ->assertJsonPath('quote.distance_km', 1.1)
+            ->assertJsonPath('totals.delivery_fee', 355.6)
+            ->assertJsonPath('totals.total', 5355.6)
+            ->assertJsonPath('totals.total_label', 'KES 5,355.60');
+
+        $farther = $this->postJson('/checkout/quote', $this->addressPayload([
+            'latitude' => -1.2570,
+            'longitude' => 36.8265,
+        ]));
+
+        $farther->assertOk()
+            ->assertJsonPath('quote.distance_km', 2.5)
+            ->assertJsonPath('quote.fee', 424.3);
+
+        $withoutPin = $this->postJson('/checkout/quote', $this->addressPayload());
+        $withoutPin->assertOk()
+            ->assertJsonPath('quote.fee', 300)
+            ->assertJsonPath('quote.distance_km', null);
+    }
+
+    public function test_order_uses_the_distance_based_delivery_fee_when_coordinates_are_supplied(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+
+        $variant = $this->variant(['stock' => 5, 'price' => 2500]);
+        $this->addToGuestCart($variant, 2);
+
+        $response = $this->post('/checkout', $this->payload([
+            'latitude' => -1.2570,
+            'longitude' => 36.8065,
+        ]));
+
+        $response->assertSessionHasNoErrors();
+        $this->assertStringContainsString('/orders/', (string) $response->headers->get('Location'));
+
+        $order = Order::query()->sole();
+        $this->assertEquals(355.6, (float) $order->delivery_fee);
+        $this->assertEquals(5355.6, (float) $order->total);
+        $this->assertSame(1.1, $order->delivery_quote['distance_km']);
+        $this->assertSame(-1.257, $order->delivery_address['latitude']);
+        $this->assertSame(36.8065, $order->delivery_address['longitude']);
+    }
+
     public function test_quote_endpoint_returns_service_unavailable_when_the_provider_fails(): void
     {
         app(StoreSettings::class)->set('delivery.provider', 'uber_direct');

@@ -47,11 +47,6 @@ export function ProductCard({ product }: { product: ProductCardData }) {
                     });
                     setAddedId(variant.id);
                     setPickerOpen(false);
-                    toast.success(`${product.name} added to your cart.`, {
-                        description: variant.name
-                            ? `${variant.name} · ${variant.price_label}`
-                            : variant.price_label,
-                    });
                     window.setTimeout(() => setAddedId(null), 1600);
                 },
                 onError: (errors) =>

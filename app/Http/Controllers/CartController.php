@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CartItem;
 use App\Services\Cart\CartManager;
 use App\Services\Cart\CartService;
+use App\Support\Kes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -38,9 +39,23 @@ class CartController extends Controller
         ]);
 
         $cart = $this->carts->current($request, true);
-        $this->service->add($cart, (int) $validated['variant_id'], (int) $validated['quantity']);
+        $item = $this->service->add($cart, (int) $validated['variant_id'], (int) $validated['quantity']);
+        $variant = $item->variant()->with('product')->first();
+        $quantity = (int) $validated['quantity'];
 
-        return back()->with('success', 'Added to cart.');
+        $detailParts = array_filter([
+            $variant?->name,
+            $variant !== null ? Kes::format($variant->price) : null,
+            $quantity > 1 ? 'Qty '.$quantity : null,
+        ], static fn (?string $part): bool => $part !== null && $part !== '');
+
+        $message = $variant?->product !== null
+            ? "{$variant->product->name} added to your cart."
+            : 'Added to cart.';
+
+        return back()
+            ->with('success', $message)
+            ->with('flash_detail', $detailParts !== [] ? implode(' · ', $detailParts) : null);
     }
 
     public function update(Request $request, CartItem $cartItem): RedirectResponse

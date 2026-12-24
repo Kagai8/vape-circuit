@@ -138,6 +138,7 @@ class OrderPlacementService
                 ? trim((string) $customer['delivery_notes'])
                 : null;
             $pickup = $this->settings->pickup();
+            $pickupFormatted = $this->settings->pickupFormattedAddress();
             $isCod = $paymentMethod === Order::PAYMENT_COD;
             $customerRecord = $this->customers->forOrder([
                 'name' => $customer['customer_name'] ?? null,
@@ -152,12 +153,13 @@ class OrderPlacementService
                     'email' => $customer['customer_email'],
                     'pickup' => true,
                     'store' => $pickup,
+                    'building' => $pickup['building'] !== '' ? $pickup['building'] : null,
                     'line1' => $pickup['address'],
                     'line2' => null,
-                    'area' => null,
+                    'area' => $pickup['area'] !== '' ? $pickup['area'] : null,
                     'city' => $pickup['city'],
                     'postal_code' => null,
-                    'formatted' => trim($pickup['address'].($pickup['address'] !== '' && $pickup['city'] !== '' ? ', ' : '').$pickup['city']),
+                    'formatted' => $pickupFormatted,
                     'notes' => $notes,
                 ]
                 : [

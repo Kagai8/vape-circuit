@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import StorefrontLayout from '@/layouts/storefront-layout';
+import { formatPickupAddress } from '@/lib/pickup';
 import type { SharedPageProps } from '@/types';
 import type { SeoPayload } from '@/types/catalogue';
 import type { PickupDetails } from '@/types/checkout';
@@ -27,6 +28,7 @@ interface ContactProps {
 export default function Contact({ pickup, seo }: ContactProps) {
     const { storefront, flash } = usePage<SharedPageProps>().props;
     const contact = storefront.contact;
+    const pickupAddress = formatPickupAddress(pickup);
     const socialLinks = storefront.social ?? [];
     const form = useForm({
         name: '',
@@ -78,13 +80,19 @@ export default function Contact({ pickup, seo }: ContactProps) {
                     <div className="vc-contact-layout">
                         <div className="vc-contact-form-card">
                             {flash?.success && (
-                                <Alert
-                                    variant="success"
-                                    title="Message sent"
-                                    className="mb-5"
-                                >
-                                    {flash.success}
-                                </Alert>
+                                <div className="mb-5 grid gap-2">
+                                    <Alert
+                                        variant="success"
+                                        title="Message sent"
+                                    >
+                                        {flash.success}
+                                    </Alert>
+                                    <p className="text-xs leading-relaxed text-muted">
+                                        Our reply can land in your Spam or Junk
+                                        folder. If you don’t see it, check there
+                                        and mark Vape Circuit as “Not spam”.
+                                    </p>
+                                </div>
                             )}
                             {flash?.error && (
                                 <Alert
@@ -267,7 +275,9 @@ export default function Contact({ pickup, seo }: ContactProps) {
                                     </button>
                                     <span className="vc-contact-hint">
                                         We use your details only to reply to
-                                        this enquiry.
+                                        this enquiry. Replies can land in Spam
+                                        or Junk — if you don’t see ours, check
+                                        there and mark us “Not spam”.
                                     </span>
                                 </div>
                             </form>
@@ -289,7 +299,7 @@ export default function Contact({ pickup, seo }: ContactProps) {
                                             <dd>{pickup.name}</dd>
                                         </div>
                                     )}
-                                    {pickup.address && (
+                                    {pickupAddress && (
                                         <div>
                                             <dt>
                                                 <MapPin
@@ -298,12 +308,7 @@ export default function Contact({ pickup, seo }: ContactProps) {
                                                 />
                                                 Pickup address
                                             </dt>
-                                            <dd>
-                                                {pickup.address}
-                                                {pickup.city
-                                                    ? `, ${pickup.city}`
-                                                    : ''}
-                                            </dd>
+                                            <dd>{pickupAddress}</dd>
                                         </div>
                                     )}
                                     {contact.location && (

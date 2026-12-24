@@ -387,6 +387,15 @@ export default function AdminIndex({
                                                             : 'Send test email'}
                                                     </Button>
                                                 )}
+                                            {item.test === 'mail' &&
+                                                can('settings.manage') && (
+                                                    <p className="w-full text-xs leading-relaxed text-muted">
+                                                        Check Spam or Junk for
+                                                        the test email and mark
+                                                        Vape Circuit as “Not
+                                                        spam”.
+                                                    </p>
+                                                )}
                                             {item.test === 'sms' && (
                                                 <Button
                                                     asChild

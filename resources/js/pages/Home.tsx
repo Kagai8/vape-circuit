@@ -620,6 +620,14 @@ function HomeLink({
     );
 }
 
+function resolveCtaHref(href?: string | null, fallback = '/shop'): string {
+    if (!href) {
+        return fallback;
+    }
+
+    return href === '#shop' || href === '/#shop' ? '/shop' : href;
+}
+
 function withArrow(label: string): string {
     return label.includes('→') ? label : `${label} →`;
 }
@@ -674,7 +682,7 @@ export default function Home({
     const renderHero = (section: HomeSection) => {
         const heroTitle = section.title || DEFAULT_HERO_TITLE;
         const ctaLabel = section.cta_label || 'Shop now';
-        const ctaHref = section.cta_href || '#shop';
+        const ctaHref = resolveCtaHref(section.cta_href);
         const secondaryLabel = section.secondary_label || 'Our story';
         const secondaryHref = section.secondary_href || '#about';
         const note = section.note ?? 'Guest checkout · No account needed';
@@ -910,7 +918,7 @@ export default function Home({
                 </div>
                 {section.cta_label && section.cta_href && (
                     <div className="vc-section-cta">
-                        <HomeLink className="vc-arrow" href={section.cta_href}>
+                        <HomeLink className="vc-arrow" href={resolveCtaHref(section.cta_href)}>
                             {withArrow(section.cta_label)}
                         </HomeLink>
                     </div>
@@ -944,7 +952,7 @@ export default function Home({
         }
         const products: FeaturedProduct[] =
             configured.length > 0 ? configured : featured;
-        const ctaHref = section.cta_href ?? '/shop';
+        const ctaHref = resolveCtaHref(section.cta_href);
         const ctaLabel = section.cta_label ?? 'Shop more';
         const footCopy =
             section.subtitle &&
@@ -1110,7 +1118,7 @@ export default function Home({
                             <div className="vc-section-cta">
                                 <HomeLink
                                     className="vc-arrow"
-                                    href={section.cta_href}
+                                    href={resolveCtaHref(section.cta_href)}
                                 >
                                     {withArrow(section.cta_label)}
                                 </HomeLink>
@@ -1187,7 +1195,7 @@ export default function Home({
             )}
             {section.cta_label && section.cta_href && (
                 <div className="vc-section-cta">
-                    <HomeLink className="vc-arrow" href={section.cta_href}>
+                    <HomeLink className="vc-arrow" href={resolveCtaHref(section.cta_href)}>
                         {withArrow(section.cta_label)}
                     </HomeLink>
                 </div>

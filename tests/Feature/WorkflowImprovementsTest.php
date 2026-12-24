@@ -338,6 +338,8 @@ class WorkflowImprovementsTest extends TestCase
                 'action' => 'dispatched',
                 'note' => 'Packed and handed to courier',
                 'courier_name' => 'Bolt',
+                'courier_type' => 'external',
+                'courier_cost' => 320.5,
                 'tracking_reference' => 'TRK1',
             ])
             ->assertSessionHasNoErrors()
@@ -346,6 +348,8 @@ class WorkflowImprovementsTest extends TestCase
         $a->refresh();
         $this->assertSame(Order::STATUS_DISPATCHED, $a->status);
         $this->assertSame('Bolt', $a->courier_name);
+        $this->assertSame(Order::COURIER_EXTERNAL, $a->courier_type);
+        $this->assertSame('320.50', $a->courier_cost);
         $this->assertSame('TRK1', $a->tracking_reference);
         $this->assertSame(Order::STATUS_PENDING_PAYMENT, $e->fresh()->status);
 

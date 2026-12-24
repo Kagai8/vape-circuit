@@ -694,8 +694,11 @@ export default function OrderConfirmation({
                                 <p className="vc-checkout-note">
                                     We sent a copy of this order to{' '}
                                     <strong>{order.customer.email}</strong>.
-                                    Keep the link to this page private — anyone
-                                    with it can view the order.
+                                    If you don’t see it, check your Spam or Junk
+                                    folder and mark Vape Circuit as “Not spam” —
+                                    order updates can land there too. Keep the
+                                    link to this page private — anyone with it
+                                    can view the order.
                                 </p>
                                 <Link
                                     href="/shop"

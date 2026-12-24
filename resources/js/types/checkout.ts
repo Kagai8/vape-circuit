@@ -13,6 +13,7 @@ export interface DeliveryQuotePayload {
     eta_max: number;
     eta_label: string;
     expires_at: string;
+    distance_km?: number | null;
 }
 
 export interface CheckoutTotals {
@@ -35,7 +36,9 @@ export type DeliveryMethod = 'delivery' | 'pickup';
 export interface PickupDetails {
     name: string;
     phone: string;
+    building?: string;
     address: string;
+    area?: string;
     city: string;
 }
 
@@ -188,14 +191,18 @@ export interface OrderConfirmationPayload {
 export interface AdminSettingsPayload {
     delivery_provider: string;
     flat_rate_fee: number;
+    flat_rate_per_km: number;
     flat_rate_eta_min: number;
     flat_rate_eta_max: number;
     own_driver_fee: number;
+    own_driver_per_km: number;
     own_driver_eta_min: number;
     own_driver_eta_max: number;
     pickup_name: string;
     pickup_phone: string;
+    pickup_building: string;
     pickup_address: string;
+    pickup_area: string;
     pickup_city: string;
     pickup_latitude: number | null;
     pickup_longitude: number | null;

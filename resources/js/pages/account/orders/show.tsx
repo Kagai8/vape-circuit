@@ -10,6 +10,7 @@ import {
     CardTitle,
 } from '@/components/ui/card';
 import AccountLayout from '@/layouts/account-layout';
+import { formatPickupAddress } from '@/lib/pickup';
 import type { AccountOrderDetail } from '@/types/account';
 import { Link, router } from '@inertiajs/react';
 import {
@@ -585,10 +586,7 @@ export default function OrderShow({ order }: OrderShowProps) {
                                         <MetaItem label="Store details">
                                             {pickup.name ?? 'Vape Circuit'}
                                             <br />
-                                            {pickup.address}
-                                            {pickup.city
-                                                ? `, ${pickup.city}`
-                                                : ''}
+                                            {formatPickupAddress(pickup)}
                                             {pickup.phone && (
                                                 <>
                                                     <br />

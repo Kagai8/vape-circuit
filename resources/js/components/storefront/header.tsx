@@ -54,12 +54,11 @@ export function Header({
     const sourceNav =
         navItems ?? (sharedNav.length > 0 ? sharedNav : defaultNavItems);
     const pathname = page.url.split('?')[0].split('#')[0];
-    const isHome = pathname === '/';
     const isCatalogue =
         pathname === '/shop' ||
         pathname.startsWith('/shop/') ||
         pathname.startsWith('/products/');
-    const shopNowHref = isHome ? '#shop' : isCatalogue ? '#top' : '/shop';
+    const shopNowHref = isCatalogue ? '#top' : '/shop';
 
     const [mobileOpen, setMobileOpen] = useState(false);
     const [scrolled, setScrolled] = useState(false);

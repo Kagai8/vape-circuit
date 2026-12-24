@@ -14,6 +14,7 @@ export interface FlashMessages {
     error?: string | null;
     warning?: string | null;
     info?: string | null;
+    detail?: string | null;
 }
 
 export type CartIssue =

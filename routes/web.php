@@ -125,12 +125,15 @@ Route::middleware(['auth', 'verified', 'role:admin|staff'])->group(function (): 
         });
 
         Route::middleware('permission:customers.manage')->group(function (): void {
+            Route::post('/customers/bulk/sms', [AdminCustomerController::class, 'bulkSms'])->name('customers.bulk-sms');
+            Route::post('/customers/bulk/email', [AdminCustomerController::class, 'bulkEmail'])->name('customers.bulk-email');
             Route::post('/customers/{customer}/notes', [AdminCustomerController::class, 'storeNote'])->name('customers.notes.store');
             Route::post('/customers/{customer}/resend-receipt', [AdminCustomerController::class, 'resendReceipt'])->name('customers.resend-receipt');
         });
 
         Route::middleware('permission:products.view')->group(function (): void {
             Route::get('/products', [AdminProductController::class, 'index'])->name('products.index');
+            Route::get('/products/{product}/preview', [ProductController::class, 'preview'])->name('products.preview');
         });
 
         Route::middleware('permission:products.manage')->group(function (): void {
@@ -140,6 +143,7 @@ Route::middleware(['auth', 'verified', 'role:admin|staff'])->group(function (): 
             Route::post('/products', [AdminProductController::class, 'store'])->name('products.store');
             Route::get('/products/{product}/edit', [AdminProductController::class, 'edit'])->name('products.edit');
             Route::put('/products/{product}', [AdminProductController::class, 'update'])->name('products.update');
+            Route::delete('/products/{product}', [AdminProductController::class, 'destroy'])->name('products.destroy');
 
             Route::post('/products/{product}/images', [ProductImageController::class, 'store'])->name('products.images.store');
             Route::patch('/products/{product}/images/{image}', [ProductImageController::class, 'update'])->name('products.images.update');

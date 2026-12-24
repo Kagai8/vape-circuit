@@ -26,6 +26,7 @@ use App\Support\TablePagination;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -319,6 +320,10 @@ class OrderController extends Controller
                     ->format('j M Y, g:ia'),
                 'fulfilment' => [
                     'courier_name' => $order->courier_name,
+                    'courier_type' => $order->courier_type,
+                    'courier_type_label' => $order->courierTypeLabel(),
+                    'courier_cost' => $order->courier_cost !== null ? (float) $order->courier_cost : null,
+                    'courier_cost_label' => $order->courier_cost !== null ? Kes::format($order->courier_cost) : null,
                     'tracking_reference' => $order->tracking_reference,
                     'delivered_to' => $order->delivered_to,
                 ],
@@ -527,6 +532,8 @@ class OrderController extends Controller
             'note' => ['nullable', 'string', 'max:500'],
             'restock' => ['sometimes', 'boolean'],
             'courier_name' => ['nullable', 'string', 'max:120'],
+            'courier_type' => ['nullable', 'string', Rule::in(array_keys(Order::courierTypeOptions()))],
+            'courier_cost' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
             'tracking_reference' => ['nullable', 'string', 'max:120'],
             'delivered_to' => ['nullable', 'string', 'max:120'],
         ]);
@@ -535,6 +542,8 @@ class OrderController extends Controller
         $extra = [
             'restock' => array_key_exists('restock', $validated) ? (bool) $validated['restock'] : true,
             'courier_name' => $validated['courier_name'] ?? null,
+            'courier_type' => $validated['courier_type'] ?? null,
+            'courier_cost' => $validated['courier_cost'] ?? null,
             'tracking_reference' => $validated['tracking_reference'] ?? null,
             'delivered_to' => $validated['delivered_to'] ?? null,
         ];
@@ -556,6 +565,8 @@ class OrderController extends Controller
             'to_status' => $validated['status'],
             'note' => $validated['note'] ?? null,
             'courier_name' => $validated['courier_name'] ?? null,
+            'courier_type' => $validated['courier_type'] ?? null,
+            'courier_cost' => $validated['courier_cost'] ?? null,
             'tracking_reference' => $validated['tracking_reference'] ?? null,
         ]);
 
@@ -730,6 +741,8 @@ class OrderController extends Controller
             'action' => ['required', 'in:processing,dispatched,delivered,cancelled'],
             'note' => ['nullable', 'string', 'max:500'],
             'courier_name' => ['nullable', 'string', 'max:120'],
+            'courier_type' => ['nullable', 'string', Rule::in(array_keys(Order::courierTypeOptions()))],
+            'courier_cost' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
             'tracking_reference' => ['nullable', 'string', 'max:120'],
             'delivered_to' => ['nullable', 'string', 'max:120'],
         ], [
@@ -744,6 +757,8 @@ class OrderController extends Controller
         $failures = [];
         $extra = [
             'courier_name' => $validated['courier_name'] ?? null,
+            'courier_type' => $validated['courier_type'] ?? null,
+            'courier_cost' => $validated['courier_cost'] ?? null,
             'tracking_reference' => $validated['tracking_reference'] ?? null,
             'delivered_to' => $validated['delivered_to'] ?? null,
         ];
@@ -827,6 +842,7 @@ class OrderController extends Controller
 
         $parts = array_filter([
             $place['name'] ?? null,
+            $place['building'] ?? null,
             $place['line1'] ?? $place['address'] ?? null,
             $place['line2'] ?? null,
             $place['area'] ?? null,

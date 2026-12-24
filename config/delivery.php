@@ -32,6 +32,7 @@ return [
 
     'flat_rate' => [
         'fee' => (int) env('DELIVERY_FLAT_RATE_FEE', 300),
+        'per_km' => (int) env('DELIVERY_FLAT_RATE_PER_KM', 50),
         'eta_min_minutes' => (int) env('DELIVERY_FLAT_RATE_ETA_MIN', 30),
         'eta_max_minutes' => (int) env('DELIVERY_FLAT_RATE_ETA_MAX', 60),
         'quote_ttl_minutes' => 15,
@@ -49,6 +50,7 @@ return [
 
     'own_driver' => [
         'fee' => (int) env('DELIVERY_OWN_DRIVER_FEE', 300),
+        'per_km' => (int) env('DELIVERY_OWN_DRIVER_PER_KM', 50),
         'eta_min_minutes' => (int) env('DELIVERY_OWN_DRIVER_ETA_MIN', 20),
         'eta_max_minutes' => (int) env('DELIVERY_OWN_DRIVER_ETA_MAX', 45),
         'quote_ttl_minutes' => 15,
@@ -98,7 +100,9 @@ return [
     'pickup' => [
         'name' => env('PICKUP_NAME', 'Vape Circuit'),
         'phone' => env('PICKUP_PHONE', '+254700000000'),
+        'building' => env('PICKUP_BUILDING', ''),
         'address' => env('PICKUP_ADDRESS', 'Westlands Road, Westlands'),
+        'area' => env('PICKUP_AREA', ''),
         'city' => env('PICKUP_CITY', 'Nairobi'),
         'latitude' => env('PICKUP_LATITUDE', -1.2670),
         'longitude' => env('PICKUP_LONGITUDE', 36.8065),
@@ -106,8 +110,11 @@ return [
 
     'geocoding' => [
         'search_url' => env('GEOCODING_SEARCH_URL', 'https://nominatim.openstreetmap.org/search'),
+        'photon_url' => env('GEOCODING_PHOTON_URL', 'https://photon.komoot.io/api'),
         'reverse_url' => env('GEOCODING_REVERSE_URL', 'https://nominatim.openstreetmap.org/reverse'),
         'country_codes' => env('GEOCODING_COUNTRY_CODES', 'ke'),
+        'nearby_lat' => (float) env('GEOCODING_NEARBY_LAT', -1.286389),
+        'nearby_lon' => (float) env('GEOCODING_NEARBY_LON', 36.817223),
         'timeout' => (int) env('GEOCODING_TIMEOUT', 8),
         'user_agent' => env('GEOCODING_USER_AGENT', 'VapeCircuit/1.0 (delivery address lookup)'),
     ],

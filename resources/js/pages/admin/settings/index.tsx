@@ -58,14 +58,18 @@ export default function AdminSettings({
     const form = useForm({
         delivery_provider: settings.delivery_provider,
         flat_rate_fee: String(settings.flat_rate_fee),
+        flat_rate_per_km: String(settings.flat_rate_per_km),
         flat_rate_eta_min: String(settings.flat_rate_eta_min),
         flat_rate_eta_max: String(settings.flat_rate_eta_max),
         own_driver_fee: String(settings.own_driver_fee),
+        own_driver_per_km: String(settings.own_driver_per_km),
         own_driver_eta_min: String(settings.own_driver_eta_min),
         own_driver_eta_max: String(settings.own_driver_eta_max),
         pickup_name: settings.pickup_name,
         pickup_phone: settings.pickup_phone,
+        pickup_building: settings.pickup_building ?? '',
         pickup_address: settings.pickup_address,
+        pickup_area: settings.pickup_area ?? '',
         pickup_city: settings.pickup_city,
         pickup_latitude:
             settings.pickup_latitude === null
@@ -446,10 +450,11 @@ export default function AdminSettings({
                                     Localhost URLs cannot receive webhooks. For
                                     local testing start a tunnel (for example{' '}
                                     <code>ngrok http 8100</code> or{' '}
-                                    <code>cloudflared tunnel --url
-                                    http://localhost:8100</code>
-                                    ), then set{' '}
-                                    <code>APP_PUBLIC_URL</code> in{' '}
+                                    <code>
+                                        cloudflared tunnel --url
+                                        http://localhost:8100
+                                    </code>
+                                    ), then set <code>APP_PUBLIC_URL</code> in{' '}
                                     <code>.env</code> to the tunnel URL and
                                     restart the app. The public webhook URL will
                                     appear here automatically.
@@ -1064,9 +1069,7 @@ export default function AdminSettings({
                                         name="delivery_live_quotes"
                                         type="checkbox"
                                         className="mt-0.5 size-4 rounded border-line accent-electric-500"
-                                        checked={
-                                            form.data.delivery_live_quotes
-                                        }
+                                        checked={form.data.delivery_live_quotes}
                                         onChange={(event) =>
                                             form.setData(
                                                 'delivery_live_quotes',
@@ -1079,10 +1082,9 @@ export default function AdminSettings({
                                             Request live Uber Direct quotes
                                         </span>
                                         <span className="block text-xs leading-relaxed text-muted">
-                                            When off, checkout falls back to
-                                            the flat-rate estimate even though
-                                            Uber Direct is the selected
-                                            provider.
+                                            When off, checkout falls back to the
+                                            flat-rate estimate even though Uber
+                                            Direct is the selected provider.
                                         </span>
                                     </span>
                                 </label>
@@ -1184,9 +1186,7 @@ export default function AdminSettings({
                                                     ? 'Leave blank to keep saved secret'
                                                     : 'Paste client secret'
                                             }
-                                            value={
-                                                form.data.uber_client_secret
-                                            }
+                                            value={form.data.uber_client_secret}
                                             disabled={
                                                 form.data
                                                     .remove_uber_client_secret
@@ -1237,8 +1237,8 @@ export default function AdminSettings({
                                             </span>
                                             <span className="block text-xs leading-relaxed text-muted">
                                                 Tick and save to forget the
-                                                encrypted secret stored in
-                                                admin settings.
+                                                encrypted secret stored in admin
+                                                settings.
                                             </span>
                                         </span>
                                     </label>
@@ -1278,13 +1278,14 @@ export default function AdminSettings({
                             Flat-rate estimate
                         </CardTitle>
                         <CardDescription>
-                            Used by the local flat-rate provider and as the
-                            predictable option during development.
+                            Base fee plus a per-kilometre charge based on the
+                            distance from your pickup point. Shoppers without a
+                            pinned location are charged the base fee only.
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <Field
-                            label="Delivery fee (KES)"
+                            label="Base delivery fee (KES)"
                             htmlFor="flat_rate_fee"
                             required
                             error={form.errors.flat_rate_fee}
@@ -1306,6 +1307,35 @@ export default function AdminSettings({
                                 }
                                 aria-invalid={
                                     form.errors.flat_rate_fee ? true : undefined
+                                }
+                            />
+                        </Field>
+                        <Field
+                            label="Fee per km (KES)"
+                            htmlFor="flat_rate_per_km"
+                            required
+                            error={form.errors.flat_rate_per_km}
+                            hint="Added for each kilometre from your pickup point. Set 0 for a flat fee only."
+                        >
+                            <Input
+                                id="flat_rate_per_km"
+                                name="flat_rate_per_km"
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={10000}
+                                step={1}
+                                value={form.data.flat_rate_per_km}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'flat_rate_per_km',
+                                        event.target.value,
+                                    )
+                                }
+                                aria-invalid={
+                                    form.errors.flat_rate_per_km
+                                        ? true
+                                        : undefined
                                 }
                             />
                         </Field>
@@ -1375,15 +1405,15 @@ export default function AdminSettings({
                             Own delivery riders
                         </CardTitle>
                         <CardDescription>
-                            Fee and ETA shown when the store fulfils deliveries
-                            with its own drivers. Choose “Own delivery riders”
-                            as the active provider above to use these at
-                            checkout.
+                            Base fee, per-kilometre charge and ETA when the
+                            store fulfils deliveries with its own drivers.
+                            Choose “Own delivery riders” as the active provider
+                            above to use these at checkout.
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <Field
-                            label="Delivery fee (KES)"
+                            label="Base delivery fee (KES)"
                             htmlFor="own_driver_fee"
                             required
                             error={form.errors.own_driver_fee}
@@ -1405,6 +1435,35 @@ export default function AdminSettings({
                                 }
                                 aria-invalid={
                                     form.errors.own_driver_fee
+                                        ? true
+                                        : undefined
+                                }
+                            />
+                        </Field>
+                        <Field
+                            label="Fee per km (KES)"
+                            htmlFor="own_driver_per_km"
+                            required
+                            error={form.errors.own_driver_per_km}
+                            hint="Added for each kilometre from your pickup point. Set 0 for a flat fee only."
+                        >
+                            <Input
+                                id="own_driver_per_km"
+                                name="own_driver_per_km"
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={10000}
+                                step={1}
+                                value={form.data.own_driver_per_km}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'own_driver_per_km',
+                                        event.target.value,
+                                    )
+                                }
+                                aria-invalid={
+                                    form.errors.own_driver_per_km
                                         ? true
                                         : undefined
                                 }
@@ -1476,12 +1535,13 @@ export default function AdminSettings({
                             Pickup details
                         </CardTitle>
                         <CardDescription>
-                            The collection point sent to delivery providers and
-                            stored with each order quote. Store pickup is always
-                            free and offered at checkout alongside delivery.
+                            Where shoppers collect pickup orders and where
+                            delivery riders are sent from. The building name,
+                            area and coordinates also drive the distance-based
+                            delivery fee and map directions.
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         <Field
                             label="Pickup name"
                             htmlFor="pickup_name"
@@ -1526,10 +1586,59 @@ export default function AdminSettings({
                             />
                         </Field>
                         <Field
-                            label="Pickup address"
+                            label="Building name"
+                            htmlFor="pickup_building"
+                            required
+                            error={form.errors.pickup_building}
+                            hint="The actual building shoppers should look for."
+                        >
+                            <Input
+                                id="pickup_building"
+                                name="pickup_building"
+                                placeholder="e.g. Bihi Towers"
+                                value={form.data.pickup_building}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'pickup_building',
+                                        event.target.value,
+                                    )
+                                }
+                                aria-invalid={
+                                    form.errors.pickup_building
+                                        ? true
+                                        : undefined
+                                }
+                            />
+                        </Field>
+                        <Field
+                            label="Area"
+                            htmlFor="pickup_area"
+                            required
+                            error={form.errors.pickup_area}
+                            hint="The neighbourhood or estate, e.g. Westlands."
+                        >
+                            <Input
+                                id="pickup_area"
+                                name="pickup_area"
+                                placeholder="e.g. Westlands"
+                                value={form.data.pickup_area}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'pickup_area',
+                                        event.target.value,
+                                    )
+                                }
+                                aria-invalid={
+                                    form.errors.pickup_area ? true : undefined
+                                }
+                            />
+                        </Field>
+                        <Field
+                            label="Street or pickup address"
                             htmlFor="pickup_address"
                             required
                             error={form.errors.pickup_address}
+                            hint="Street, floor or shop number, e.g. Moi Avenue, 2nd floor."
                             className="sm:col-span-2"
                         >
                             <Input
@@ -1550,7 +1659,7 @@ export default function AdminSettings({
                             />
                         </Field>
                         <Field
-                            label="Pickup city"
+                            label="City"
                             htmlFor="pickup_city"
                             required
                             error={form.errors.pickup_city}
@@ -1571,10 +1680,10 @@ export default function AdminSettings({
                             />
                         </Field>
                         <Field
-                            label="Pickup latitude"
+                            label="Latitude"
                             htmlFor="pickup_latitude"
                             error={form.errors.pickup_latitude}
-                            hint="Used for map markers and Uber Direct quotes, e.g. -1.2670 for Nairobi."
+                            hint="Used for the distance-based delivery fee, pickup pin and Uber Direct quotes, e.g. -1.2670."
                             optional
                         >
                             <Input
@@ -1598,10 +1707,10 @@ export default function AdminSettings({
                             />
                         </Field>
                         <Field
-                            label="Pickup longitude"
+                            label="Longitude"
                             htmlFor="pickup_longitude"
                             error={form.errors.pickup_longitude}
-                            hint="Used for map markers and Uber Direct quotes, e.g. 36.8065 for Nairobi."
+                            hint="Used for the distance-based delivery fee, pickup pin and Uber Direct quotes, e.g. 36.8065."
                             optional
                         >
                             <Input
@@ -1634,9 +1743,9 @@ export default function AdminSettings({
                             Order tracking lookup
                         </CardTitle>
                         <CardDescription>
-                            Choose what customers must enter on the public
-                            order tracking page. They always enter the order
-                            number as well.
+                            Choose what customers must enter on the public order
+                            tracking page. They always enter the order number as
+                            well.
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -1655,9 +1764,7 @@ export default function AdminSettings({
                                     form.setData(
                                         'tracking_lookup',
                                         event.target.value as
-                                            | 'email'
-                                            | 'phone'
-                                            | 'either',
+                                            'email' | 'phone' | 'either',
                                     )
                                 }
                             >

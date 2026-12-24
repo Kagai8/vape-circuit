@@ -40,7 +40,15 @@ export default function ForgotPassword({ status = null }: ForgotPasswordProps) {
         >
             <div className="grid gap-5">
                 {statusMessage && (
-                    <Alert variant="success">{statusMessage}</Alert>
+                    <div className="grid gap-2">
+                        <Alert variant="success">{statusMessage}</Alert>
+                        <p className="text-xs leading-relaxed text-muted">
+                            Can’t see the email? Check your{' '}
+                            <strong className="font-semibold text-ink-soft">Spam</strong>{' '}
+                            or <strong className="font-semibold text-ink-soft">Junk</strong>{' '}
+                            folder and mark Vape Circuit as “Not spam”.
+                        </p>
+                    </div>
                 )}
 
                 <form onSubmit={submit} className="grid gap-4" noValidate>
@@ -91,6 +99,12 @@ export default function ForgotPassword({ status = null }: ForgotPasswordProps) {
                         )}
                     </Button>
                 </form>
+
+                <p className="text-center text-xs leading-relaxed text-muted">
+                    Reset emails can occasionally land in Spam or Junk. If it
+                    doesn’t arrive within a few minutes, check there and mark it
+                    “Not spam”.
+                </p>
 
                 <p className="text-center text-sm text-muted">
                     <Link

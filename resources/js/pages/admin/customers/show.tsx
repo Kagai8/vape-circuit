@@ -147,6 +147,11 @@ export default function CustomerShow({
                                     ? 'Queueing…'
                                     : 'Resend latest receipt'}
                             </Button>
+                            <p className="w-full text-xs leading-relaxed text-muted">
+                                Receipts can land in Spam or Junk — ask the
+                                customer to check there and mark Vape Circuit
+                                as “Not spam”.
+                            </p>
                         </div>
                     )}
                 </div>

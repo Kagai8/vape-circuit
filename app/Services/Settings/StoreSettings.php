@@ -114,7 +114,7 @@ class StoreSettings
     }
 
     /**
-     * @return array{provider: string, flat_rate_fee: int, flat_rate_eta_min: int, flat_rate_eta_max: int, own_driver_fee: int, own_driver_eta_min: int, own_driver_eta_max: int}
+     * @return array{provider: string, flat_rate_fee: int, flat_rate_per_km: int, flat_rate_eta_min: int, flat_rate_eta_max: int, own_driver_fee: int, own_driver_per_km: int, own_driver_eta_min: int, own_driver_eta_max: int}
      */
     public function delivery(): array
     {
@@ -132,27 +132,58 @@ class StoreSettings
         return [
             'provider' => $provider,
             'flat_rate_fee' => max(0, (int) $this->get('delivery.flat_rate.fee', config('delivery.flat_rate.fee', 300))),
+            'flat_rate_per_km' => max(0, (int) $this->get('delivery.flat_rate.per_km', config('delivery.flat_rate.per_km', 50))),
             'flat_rate_eta_min' => $etaMin,
             'flat_rate_eta_max' => $etaMax,
             'own_driver_fee' => max(0, (int) $this->get('delivery.own_driver.fee', config('delivery.own_driver.fee', 300))),
+            'own_driver_per_km' => max(0, (int) $this->get('delivery.own_driver.per_km', config('delivery.own_driver.per_km', 50))),
             'own_driver_eta_min' => $ownEtaMin,
             'own_driver_eta_max' => $ownEtaMax,
         ];
     }
 
     /**
-     * @return array{name: string, phone: string, address: string, city: string}
+     * @return array{name: string, phone: string, building: string, address: string, area: string, city: string}
      */
     public function pickup(): array
     {
         $defaults = (array) config('delivery.pickup', []);
 
         return [
-            'name' => (string) $this->get('pickup.name', $defaults['name'] ?? 'Vape Circuit'),
-            'phone' => (string) $this->get('pickup.phone', $defaults['phone'] ?? ''),
-            'address' => (string) $this->get('pickup.address', $defaults['address'] ?? ''),
-            'city' => (string) $this->get('pickup.city', $defaults['city'] ?? 'Nairobi'),
+            'name' => trim((string) $this->get('pickup.name', $defaults['name'] ?? 'Vape Circuit')),
+            'phone' => trim((string) $this->get('pickup.phone', $defaults['phone'] ?? '')),
+            'building' => trim((string) $this->get('pickup.building', $defaults['building'] ?? '')),
+            'address' => trim((string) $this->get('pickup.address', $defaults['address'] ?? '')),
+            'area' => trim((string) $this->get('pickup.area', $defaults['area'] ?? '')),
+            'city' => trim((string) $this->get('pickup.city', $defaults['city'] ?? 'Nairobi')),
         ];
+    }
+
+    public function pickupFormattedAddress(): string
+    {
+        $pickup = $this->pickup();
+        $parts = array_values(array_filter([
+            $pickup['building'],
+            $pickup['address'],
+            $pickup['area'],
+            $pickup['city'],
+        ], static fn (string $part): bool => $part !== ''));
+
+        $unique = [];
+
+        foreach ($parts as $part) {
+            $needle = mb_strtolower($part);
+
+            foreach ($unique as $kept) {
+                if (str_contains(mb_strtolower($kept), $needle)) {
+                    continue 2;
+                }
+            }
+
+            $unique[] = $part;
+        }
+
+        return implode(', ', $unique);
     }
 
     /**

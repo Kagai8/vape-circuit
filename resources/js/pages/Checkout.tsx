@@ -1,5 +1,8 @@
 import { SeoHead } from '@/components/seo-head';
-import { LocationPicker, type PickedPlace } from '@/components/storefront/location-picker';
+import {
+    LocationPicker,
+    type PickedPlace,
+} from '@/components/storefront/location-picker';
 import { ProductImage } from '@/components/storefront/product-image';
 import { Alert } from '@/components/ui/alert';
 import { Field } from '@/components/ui/field';
@@ -15,6 +18,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import StorefrontLayout from '@/layouts/storefront-layout';
 import { trackAddShippingInfo, trackBeginCheckout } from '@/lib/analytics';
+import { formatPickupAddress } from '@/lib/pickup';
 import type {
     CheckoutPageProps,
     CheckoutQuoteResponse,
@@ -78,7 +82,9 @@ function formatCountdown(totalSeconds: number): string {
 
 type PaymentMethod = 'mpesa' | 'card' | 'cod';
 
-function initialPaymentMethod(options: CheckoutPageProps['payment_options']): PaymentMethod {
+function initialPaymentMethod(
+    options: CheckoutPageProps['payment_options'],
+): PaymentMethod {
     if (options.online_available) {
         return 'mpesa';
     }
@@ -124,13 +130,18 @@ export default function Checkout({
     const [nowMs, setNowMs] = useState(() => Date.now());
     const [summaryOpen, setSummaryOpen] = useState(false);
     const [submitted, setSubmitted] = useState(false);
-    const [addressSearch, setAddressSearch] = useState(defaults.address_line1 ?? '');
+    const [addressSearch, setAddressSearch] = useState(
+        defaults.address_line1 ?? '',
+    );
     const [suggestions, setSuggestions] = useState<PickedPlace[]>([]);
     const [searching, setSearching] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     const [geoLoading, setGeoLoading] = useState(false);
     const [geoError, setGeoError] = useState<string | null>(null);
+    const [manualMode, setManualMode] = useState(false);
+    const [searchCompleted, setSearchCompleted] = useState(false);
 
+    const searchInputRef = useRef<HTMLInputElement | null>(null);
     const abortRef = useRef<AbortController | null>(null);
     const requestSeqRef = useRef(0);
     const autoRefreshRef = useRef<string | null>(null);
@@ -472,8 +483,30 @@ export default function Checkout({
         cart.subtotal,
     ]);
 
+    const clearAddressFields = useCallback(() => {
+        formRef.current.setData((data) => ({
+            ...data,
+            address_line1: '',
+            address_line2: '',
+            area: '',
+            postal_code: '',
+            latitude: '',
+            longitude: '',
+        }));
+        (formRef.current.clearErrors as (...fields: string[]) => void)(
+            'address_line1',
+            'address_line2',
+            'area',
+            'city',
+            'postal_code',
+            'latitude',
+            'longitude',
+        );
+        setGeoError(null);
+    }, []);
+
     const applyPlace = useCallback(
-        (place: PickedPlace) => {
+        (place: PickedPlace, keepManualMode = false) => {
             formRef.current.setData((data) => ({
                 ...data,
                 address_line1: place.line1 || data.address_line1,
@@ -492,14 +525,20 @@ export default function Checkout({
                 'latitude',
                 'longitude',
             );
+            setManualMode(keepManualMode);
             setSuggestions([]);
             setSearchOpen(false);
+            setGeoError(null);
         },
         [],
     );
 
     const reverseGeocode = useCallback(
-        async (latitude: number, longitude: number) => {
+        async (
+            latitude: number,
+            longitude: number,
+            keepManualMode = false,
+        ): Promise<boolean> => {
             try {
                 const response = await fetch(
                     `/locations/reverse?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}`,
@@ -513,14 +552,63 @@ export default function Checkout({
                 } | null;
 
                 if (response.ok && body?.result) {
-                    applyPlace(body.result);
+                    applyPlace(body.result, keepManualMode);
+                    return true;
                 }
             } catch {
                 // Keep the coordinates even when lookup of the street name fails.
             }
+
+            return false;
         },
         [applyPlace],
     );
+
+    const resetAddress = () => {
+        clearAddressFields();
+        setAddressSearch('');
+        setSuggestions([]);
+        setSearchOpen(true);
+        setSearchCompleted(false);
+        setManualMode(false);
+        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+    };
+
+    const openManualEntry = () => {
+        const query = addressSearch.trim();
+
+        if (formRef.current.data.address_line1.trim() === '' && query !== '') {
+            formRef.current.setData('address_line1', query);
+        }
+
+        setManualMode(true);
+        setSuggestions([]);
+        setSearchOpen(false);
+        setGeoError(null);
+        if (formRef.current.data.city.trim() === '') {
+            formRef.current.setData('city', 'Nairobi');
+        }
+    };
+
+    const backToSearch = () => {
+        setManualMode(false);
+        setGeoError(null);
+        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+    };
+
+    const setManualField = (
+        field:
+            'address_line1' | 'address_line2' | 'area' | 'city' | 'postal_code',
+        value: string,
+    ) => {
+        formRef.current.setData((data) => ({
+            ...data,
+            [field]: value,
+            ...(field === 'address_line2'
+                ? {}
+                : { latitude: '', longitude: '' }),
+        }));
+    };
 
     useEffect(() => {
         const query = addressSearch.trim();
@@ -531,11 +619,13 @@ export default function Checkout({
             !searchOpen
         ) {
             setSearching(false);
+            setSearchCompleted(false);
             return;
         }
 
         const controller = new AbortController();
         setSearching(true);
+        setSearchCompleted(false);
         const timer = window.setTimeout(async () => {
             try {
                 const response = await fetch(
@@ -550,15 +640,21 @@ export default function Checkout({
                     results?: PickedPlace[];
                 } | null;
 
-                if (response.ok) {
-                    setSuggestions(Array.isArray(body?.results) ? body.results : []);
+                if (response.ok && !controller.signal.aborted) {
+                    setSuggestions(
+                        Array.isArray(body?.results) ? body.results : [],
+                    );
+                    setSearchCompleted(true);
                 }
             } catch (error) {
                 if ((error as Error).name !== 'AbortError') {
                     setSuggestions([]);
+                    setSearchCompleted(true);
                 }
             } finally {
-                setSearching(false);
+                if (!controller.signal.aborted) {
+                    setSearching(false);
+                }
             }
         }, 450);
 
@@ -575,14 +671,16 @@ export default function Checkout({
                 latitude: String(place.latitude),
                 longitude: String(place.longitude),
             }));
-            void reverseGeocode(place.latitude, place.longitude);
+            void reverseGeocode(place.latitude, place.longitude, true);
         },
         [reverseGeocode],
     );
 
     const useMyLocation = () => {
         if (!navigator.geolocation) {
-            setGeoError('Your browser does not support location sharing. Search for your street or tap the map instead.');
+            setGeoError(
+                'Your browser does not support location sharing. Search for your building or street, or enter your address manually.',
+            );
             return;
         }
 
@@ -594,14 +692,29 @@ export default function Checkout({
                 const lng = Number(position.coords.longitude.toFixed(6));
                 formRef.current.setData((data) => ({
                     ...data,
+                    address_line1: '',
+                    address_line2: '',
+                    area: '',
+                    postal_code: '',
                     latitude: String(lat),
                     longitude: String(lng),
                 }));
-                void reverseGeocode(lat, lng);
-                setGeoLoading(false);
+                setSuggestions([]);
+                setSearchOpen(false);
+                void reverseGeocode(lat, lng).then((resolved) => {
+                    if (!resolved) {
+                        setManualMode(true);
+                        setGeoError(
+                            'We pinned your location but could not read the street name. Fill in your address details below.',
+                        );
+                    }
+                    setGeoLoading(false);
+                });
             },
             () => {
-                setGeoError('We could not access your location. Search for your street or tap the map instead.');
+                setGeoError(
+                    'We could not access your location. Search for your building or street, or enter your address manually.',
+                );
                 setGeoLoading(false);
             },
             { enableHighAccuracy: true, timeout: 10000 },
@@ -683,7 +796,7 @@ export default function Checkout({
                         <p className="vc-quote-copy">
                             {isPickup
                                 ? 'Choose pickup from the store to continue. No delivery fee applies.'
-                                : 'Enter your street address and city and we will calculate the delivery fee and ETA.'}
+                                : 'Search for your building, street or area above and we will calculate the delivery fee and ETA.'}
                         </p>
                     </div>
                 </>
@@ -731,6 +844,9 @@ export default function Checkout({
                             <Clock3 aria-hidden="true" className="size-3.5" />
                             {quoteState.quote.eta_label} ·{' '}
                             {quoteState.quote.provider_label}
+                            {typeof quoteState.quote.distance_km === 'number' &&
+                                !isPickup &&
+                                ` · approx. ${quoteState.quote.distance_km.toFixed(1)} km from store`}
                         </p>
                         <p className="vc-quote-expiry">
                             {secondsLeft !== null
@@ -1124,7 +1240,7 @@ export default function Checkout({
                                             aria-checked={!isPickup}
                                             aria-disabled={!deliveryEnabled}
                                             disabled={!deliveryEnabled}
-                                            className={`vc-delivery-option${!isPickup ? 'is-selected' : ''}${!deliveryEnabled ? ' is-disabled' : ''}`}
+                                            className={`vc-delivery-option${!isPickup ? 'is-selected' : ''}${!deliveryEnabled ? 'is-disabled' : ''}`}
                                             onClick={() =>
                                                 setDeliveryMethod('delivery')
                                             }
@@ -1182,13 +1298,9 @@ export default function Checkout({
                                                 {delivery_options.pickup.name}
                                             </p>
                                             <p className="vc-pickup-details-address">
-                                                {
-                                                    delivery_options.pickup
-                                                        .address
-                                                }
-                                                {delivery_options.pickup.city
-                                                    ? `, ${delivery_options.pickup.city}`
-                                                    : ''}
+                                                {formatPickupAddress(
+                                                    delivery_options.pickup,
+                                                )}
                                             </p>
                                             {delivery_options.pickup.phone && (
                                                 <p className="vc-pickup-details-meta">
@@ -1227,314 +1339,550 @@ export default function Checkout({
                                                 aria-hidden="true"
                                                 className="size-4"
                                             />
-                                            Search for your street or drop a
-                                            pin on the map — we use it to
-                                            calculate the delivery fee and ETA.
+                                            Search for your building, street or
+                                            area — or pin your exact spot — and
+                                            we’ll work out the delivery fee from
+                                            the store.
                                         </p>
-                                        <div className="vc-address-search">
-                                            <label
-                                                htmlFor="address_search"
-                                                className="vc-address-search-label"
-                                            >
-                                                Find your address
-                                            </label>
-                                            <div className="vc-address-search-row">
-                                                <div className="vc-address-search-input">
-                                                    <Search
-                                                        aria-hidden="true"
-                                                        className="size-4"
-                                                    />
-                                                    <Input
-                                                        id="address_search"
-                                                        name="address_search"
-                                                        autoComplete="off"
-                                                        placeholder="Search for a street, estate or landmark, e.g. Westlands"
-                                                        value={addressSearch}
-                                                        onChange={(event) => {
-                                                            setAddressSearch(
-                                                                event.target
-                                                                    .value,
-                                                            );
-                                                            setSearchOpen(true);
-                                                        }}
-                                                        onFocus={() =>
-                                                            setSearchOpen(true)
-                                                        }
-                                                        onKeyDown={(event) => {
-                                                            if (
-                                                                event.key ===
-                                                                'Enter'
-                                                            ) {
-                                                                event.preventDefault();
+
+                                        {!manualMode && (
+                                            <>
+                                                <div className="vc-address-search">
+                                                    <label
+                                                        htmlFor="address_search"
+                                                        className="vc-address-search-label"
+                                                    >
+                                                        Find your address
+                                                    </label>
+                                                    <div className="vc-address-search-row">
+                                                        <div className="vc-address-search-input">
+                                                            <Search
+                                                                aria-hidden="true"
+                                                                className="size-4"
+                                                            />
+                                                            <Input
+                                                                ref={
+                                                                    searchInputRef
+                                                                }
+                                                                id="address_search"
+                                                                name="address_search"
+                                                                autoComplete="off"
+                                                                placeholder="Type your apartment, office, etc."
+                                                                value={
+                                                                    addressSearch
+                                                                }
+                                                                onChange={(
+                                                                    event,
+                                                                ) => {
+                                                                    const value =
+                                                                        event
+                                                                            .target
+                                                                            .value;
+                                                                    setAddressSearch(
+                                                                        value,
+                                                                    );
+                                                                    setSearchOpen(
+                                                                        true,
+                                                                    );
+                                                                    setGeoError(
+                                                                        null,
+                                                                    );
+                                                                    const current =
+                                                                        formRef
+                                                                            .current
+                                                                            .data;
+                                                                    if (
+                                                                        value !==
+                                                                        current.address_line1
+                                                                    ) {
+                                                                        if (
+                                                                            current.address_line1 !==
+                                                                                '' ||
+                                                                            current.latitude !==
+                                                                                '' ||
+                                                                            current.longitude !==
+                                                                                ''
+                                                                        ) {
+                                                                            clearAddressFields();
+                                                                        }
+                                                                    }
+                                                                }}
+                                                                onFocus={() =>
+                                                                    setSearchOpen(
+                                                                        true,
+                                                                    )
+                                                                }
+                                                                onKeyDown={(
+                                                                    event,
+                                                                ) => {
+                                                                    if (
+                                                                        event.key ===
+                                                                        'Enter'
+                                                                    ) {
+                                                                        event.preventDefault();
+                                                                    }
+                                                                }}
+                                                            />
+                                                            {searching && (
+                                                                <Spinner />
+                                                            )}
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            className="vc-map-locate"
+                                                            onClick={
+                                                                useMyLocation
                                                             }
-                                                        }}
-                                                    />
-                                                    {searching && (
-                                                        <Spinner />
-                                                    )}
+                                                            disabled={
+                                                                geoLoading
+                                                            }
+                                                        >
+                                                            <LocateFixed
+                                                                aria-hidden="true"
+                                                                className="size-4"
+                                                            />
+                                                            {geoLoading
+                                                                ? 'Locating…'
+                                                                : 'Use my location'}
+                                                        </button>
+                                                    </div>
+                                                    {searchOpen &&
+                                                        suggestions.length >
+                                                            0 && (
+                                                            <ul
+                                                                className="vc-address-suggestions"
+                                                                role="listbox"
+                                                                aria-label="Address suggestions"
+                                                            >
+                                                                {suggestions.map(
+                                                                    (
+                                                                        suggestion,
+                                                                        index,
+                                                                    ) => (
+                                                                        <li
+                                                                            key={`${suggestion.label}-${index}`}
+                                                                        >
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    applyPlace(
+                                                                                        suggestion,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <MapPin
+                                                                                    aria-hidden="true"
+                                                                                    className="size-4"
+                                                                                />
+                                                                                <span>
+                                                                                    <strong>
+                                                                                        {
+                                                                                            suggestion.line1
+                                                                                        }
+                                                                                    </strong>
+                                                                                    <small>
+                                                                                        {
+                                                                                            suggestion.label
+                                                                                        }
+                                                                                    </small>
+                                                                                </span>
+                                                                            </button>
+                                                                        </li>
+                                                                    ),
+                                                                )}
+                                                            </ul>
+                                                        )}
+                                                    {searchOpen &&
+                                                        !searching &&
+                                                        searchCompleted &&
+                                                        addressSearch.trim()
+                                                            .length >= 3 &&
+                                                        addressSearch.trim() !==
+                                                            form.data
+                                                                .address_line1 &&
+                                                        suggestions.length ===
+                                                            0 && (
+                                                            <p className="vc-address-empty">
+                                                                No places
+                                                                matched “
+                                                                {addressSearch.trim()}
+                                                                ”. Try a nearby
+                                                                landmark or
+                                                                building, or
+                                                                enter your
+                                                                address
+                                                                manually.
+                                                            </p>
+                                                        )}
                                                 </div>
+
+                                                {form.data.address_line1.trim() !==
+                                                '' ? (
+                                                    <div className="vc-address-selected">
+                                                        <span
+                                                            className="vc-address-selected-icon"
+                                                            aria-hidden="true"
+                                                        >
+                                                            <MapPin className="size-4" />
+                                                        </span>
+                                                        <div className="vc-address-selected-body">
+                                                            <span className="vc-address-selected-label">
+                                                                Delivering to
+                                                            </span>
+                                                            <strong>
+                                                                {
+                                                                    form.data
+                                                                        .address_line1
+                                                                }
+                                                            </strong>
+                                                            {(form.data.area.trim() !==
+                                                                '' ||
+                                                                form.data.city.trim() !==
+                                                                    '' ||
+                                                                form.data.postal_code.trim() !==
+                                                                    '') && (
+                                                                <small>
+                                                                    {[
+                                                                        form
+                                                                            .data
+                                                                            .area,
+                                                                        form
+                                                                            .data
+                                                                            .city,
+                                                                        form
+                                                                            .data
+                                                                            .postal_code,
+                                                                    ]
+                                                                        .map(
+                                                                            (
+                                                                                part,
+                                                                            ) =>
+                                                                                part.trim(),
+                                                                        )
+                                                                        .filter(
+                                                                            Boolean,
+                                                                        )
+                                                                        .join(
+                                                                            ', ',
+                                                                        )}
+                                                                </small>
+                                                            )}
+                                                            {form.data
+                                                                .latitude !==
+                                                                '' &&
+                                                                form.data
+                                                                    .longitude !==
+                                                                    '' && (
+                                                                    <span className="vc-address-selected-pin">
+                                                                        <Check
+                                                                            aria-hidden="true"
+                                                                            className="size-3.5"
+                                                                        />
+                                                                        Exact
+                                                                        pin set
+                                                                    </span>
+                                                                )}
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            className="vc-address-change"
+                                                            onClick={
+                                                                resetAddress
+                                                            }
+                                                        >
+                                                            Change
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <p className="vc-address-empty">
+                                                        Start typing above and
+                                                        pick your building or
+                                                        street from the list.
+                                                        We’ll show the exact
+                                                        delivery fee as soon as
+                                                        you choose one.
+                                                    </p>
+                                                )}
+
                                                 <button
                                                     type="button"
-                                                    className="vc-map-locate"
-                                                    onClick={useMyLocation}
-                                                    disabled={geoLoading}
+                                                    className="vc-address-manual-toggle"
+                                                    onClick={openManualEntry}
                                                 >
-                                                    <LocateFixed
-                                                        aria-hidden="true"
-                                                        className="size-4"
-                                                    />
-                                                    {geoLoading
-                                                        ? 'Locating…'
-                                                        : 'Use my location'}
+                                                    Can’t find your location?
+                                                    Enter address manually
                                                 </button>
-                                            </div>
-                                            {searchOpen &&
-                                                suggestions.length > 0 && (
-                                                    <ul
-                                                        className="vc-address-suggestions"
-                                                        role="listbox"
-                                                        aria-label="Address suggestions"
+                                            </>
+                                        )}
+
+                                        {manualMode && (
+                                            <>
+                                                <div className="vc-address-manual-head">
+                                                    <div>
+                                                        <strong>
+                                                            Enter your address
+                                                            manually
+                                                        </strong>
+                                                        <p>
+                                                            Type your street,
+                                                            building or area
+                                                            below, or tap the
+                                                            map to drop a pin at
+                                                            your exact spot.
+                                                        </p>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className="vc-address-search-again"
+                                                        onClick={backToSearch}
                                                     >
-                                                        {suggestions.map(
-                                                            (
-                                                                suggestion,
-                                                                index,
-                                                            ) => (
-                                                                <li
-                                                                    key={`${suggestion.label}-${index}`}
-                                                                >
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() =>
-                                                                            applyPlace(
-                                                                                suggestion,
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        <MapPin
-                                                                            aria-hidden="true"
-                                                                            className="size-4"
-                                                                        />
-                                                                        <span>
-                                                                            <strong>
-                                                                                {
-                                                                                    suggestion.line1
-                                                                                }
-                                                                            </strong>
-                                                                            <small>
-                                                                                {
-                                                                                    suggestion.label
-                                                                                }
-                                                                            </small>
-                                                                        </span>
-                                                                    </button>
-                                                                </li>
-                                                            ),
+                                                        Search for a place
+                                                        instead
+                                                    </button>
+                                                </div>
+                                                <div className="vc-checkout-grid">
+                                                    <Field
+                                                        label="Street address"
+                                                        htmlFor="address_line1"
+                                                        required
+                                                        error={fieldError(
+                                                            'address_line1',
                                                         )}
-                                                    </ul>
-                                                )}
-                                            {geoError && (
-                                                <p
-                                                    className="vc-checkout-hint is-error"
-                                                    role="alert"
-                                                >
-                                                    {geoError}
-                                                </p>
-                                            )}
-                                        </div>
-                                        <div className="vc-checkout-grid">
-                                            <Field
-                                                label="Street address"
-                                                htmlFor="address_line1"
-                                                required
-                                                error={fieldError(
-                                                    'address_line1',
-                                                )}
-                                                className="vc-checkout-span-2"
-                                            >
-                                                <Input
-                                                    id="address_line1"
-                                                    name="address_line1"
-                                                    autoComplete="address-line1"
-                                                    placeholder="Street, building, house or apartment number"
-                                                    value={
-                                                        form.data.address_line1
-                                                    }
-                                                    onChange={(event) =>
-                                                        form.setData(
-                                                            'address_line1',
-                                                            event.target.value,
-                                                        )
-                                                    }
-                                                    aria-invalid={
-                                                        fieldError(
-                                                            'address_line1',
-                                                        )
-                                                            ? true
-                                                            : undefined
-                                                    }
-                                                />
-                                            </Field>
-                                            <Field
-                                                label="Apartment, suite or landmark"
-                                                htmlFor="address_line2"
-                                                optional
-                                                error={fieldError(
-                                                    'address_line2',
-                                                )}
-                                                className="vc-checkout-span-2"
-                                            >
-                                                <Input
-                                                    id="address_line2"
-                                                    name="address_line2"
-                                                    autoComplete="address-line2"
-                                                    value={
-                                                        form.data.address_line2
-                                                    }
-                                                    onChange={(event) =>
-                                                        form.setData(
+                                                        className="vc-checkout-span-2"
+                                                    >
+                                                        <Input
+                                                            id="address_line1"
+                                                            name="address_line1"
+                                                            autoComplete="address-line1"
+                                                            placeholder="Street, building, house or apartment number"
+                                                            value={
+                                                                form.data
+                                                                    .address_line1
+                                                            }
+                                                            onChange={(event) =>
+                                                                setManualField(
+                                                                    'address_line1',
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            aria-invalid={
+                                                                fieldError(
+                                                                    'address_line1',
+                                                                )
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    </Field>
+                                                    <Field
+                                                        label="Apartment, suite or landmark"
+                                                        htmlFor="address_line2"
+                                                        optional
+                                                        error={fieldError(
                                                             'address_line2',
-                                                            event.target.value,
-                                                        )
-                                                    }
-                                                    aria-invalid={
-                                                        fieldError(
-                                                            'address_line2',
-                                                        )
-                                                            ? true
-                                                            : undefined
-                                                    }
-                                                />
-                                            </Field>
-                                            <Field
-                                                label="Area or estate"
-                                                htmlFor="area"
-                                                optional
-                                                error={fieldError('area')}
-                                            >
-                                                <Input
-                                                    id="area"
-                                                    name="area"
-                                                    placeholder="e.g. Westlands"
-                                                    value={form.data.area}
-                                                    onChange={(event) =>
-                                                        form.setData(
+                                                        )}
+                                                        className="vc-checkout-span-2"
+                                                    >
+                                                        <Input
+                                                            id="address_line2"
+                                                            name="address_line2"
+                                                            autoComplete="address-line2"
+                                                            value={
+                                                                form.data
+                                                                    .address_line2
+                                                            }
+                                                            onChange={(event) =>
+                                                                setManualField(
+                                                                    'address_line2',
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            aria-invalid={
+                                                                fieldError(
+                                                                    'address_line2',
+                                                                )
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    </Field>
+                                                    <Field
+                                                        label="Area or estate"
+                                                        htmlFor="area"
+                                                        optional
+                                                        error={fieldError(
                                                             'area',
-                                                            event.target.value,
-                                                        )
-                                                    }
-                                                    aria-invalid={
-                                                        fieldError('area')
-                                                            ? true
-                                                            : undefined
-                                                    }
-                                                />
-                                            </Field>
-                                            <Field
-                                                label="City"
-                                                htmlFor="city"
-                                                required
-                                                error={fieldError('city')}
-                                            >
-                                                <Input
-                                                    id="city"
-                                                    name="city"
-                                                    autoComplete="address-level2"
-                                                    value={form.data.city}
-                                                    onChange={(event) =>
-                                                        form.setData(
+                                                        )}
+                                                    >
+                                                        <Input
+                                                            id="area"
+                                                            name="area"
+                                                            placeholder="e.g. Westlands"
+                                                            value={
+                                                                form.data.area
+                                                            }
+                                                            onChange={(event) =>
+                                                                setManualField(
+                                                                    'area',
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            aria-invalid={
+                                                                fieldError(
+                                                                    'area',
+                                                                )
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    </Field>
+                                                    <Field
+                                                        label="City"
+                                                        htmlFor="city"
+                                                        required
+                                                        error={fieldError(
                                                             'city',
-                                                            event.target.value,
-                                                        )
+                                                        )}
+                                                    >
+                                                        <Input
+                                                            id="city"
+                                                            name="city"
+                                                            autoComplete="address-level2"
+                                                            value={
+                                                                form.data.city
+                                                            }
+                                                            onChange={(event) =>
+                                                                setManualField(
+                                                                    'city',
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            aria-invalid={
+                                                                fieldError(
+                                                                    'city',
+                                                                )
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    </Field>
+                                                    <Field
+                                                        label="Postal code"
+                                                        htmlFor="postal_code"
+                                                        optional
+                                                        error={fieldError(
+                                                            'postal_code',
+                                                        )}
+                                                        hint="5 digits if you know it, e.g. 00100."
+                                                        className="vc-checkout-span-2"
+                                                    >
+                                                        <Input
+                                                            id="postal_code"
+                                                            name="postal_code"
+                                                            inputMode="numeric"
+                                                            autoComplete="postal-code"
+                                                            maxLength={5}
+                                                            value={
+                                                                form.data
+                                                                    .postal_code
+                                                            }
+                                                            onChange={(event) =>
+                                                                setManualField(
+                                                                    'postal_code',
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            aria-invalid={
+                                                                fieldError(
+                                                                    'postal_code',
+                                                                )
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    </Field>
+                                                </div>
+                                                <LocationPicker
+                                                    latitude={
+                                                        form.data.latitude !==
+                                                        ''
+                                                            ? Number(
+                                                                  form.data
+                                                                      .latitude,
+                                                              )
+                                                            : null
                                                     }
-                                                    aria-invalid={
-                                                        fieldError('city')
-                                                            ? true
-                                                            : undefined
+                                                    longitude={
+                                                        form.data.longitude !==
+                                                        ''
+                                                            ? Number(
+                                                                  form.data
+                                                                      .longitude,
+                                                              )
+                                                            : null
                                                     }
+                                                    pickupLatitude={
+                                                        delivery_options
+                                                            .pickup_coordinates
+                                                            .latitude
+                                                    }
+                                                    pickupLongitude={
+                                                        delivery_options
+                                                            .pickup_coordinates
+                                                            .longitude
+                                                    }
+                                                    onPick={pickOnMap}
                                                 />
-                                            </Field>
-                                            <Field
-                                                label="Postal code"
-                                                htmlFor="postal_code"
-                                                optional
-                                                error={fieldError(
-                                                    'postal_code',
+                                                {form.data.latitude !== '' &&
+                                                    form.data.longitude !==
+                                                        '' && (
+                                                        <p className="vc-map-coords">
+                                                            <Check
+                                                                aria-hidden="true"
+                                                                className="size-3.5"
+                                                            />
+                                                            Location pinned at{' '}
+                                                            {Number(
+                                                                form.data
+                                                                    .latitude,
+                                                            ).toFixed(5)}
+                                                            ,{' '}
+                                                            {Number(
+                                                                form.data
+                                                                    .longitude,
+                                                            ).toFixed(5)}
+                                                        </p>
+                                                    )}
+                                                {(fieldError('latitude') ||
+                                                    fieldError(
+                                                        'longitude',
+                                                    )) && (
+                                                    <p
+                                                        className="vc-checkout-hint is-error"
+                                                        role="alert"
+                                                    >
+                                                        {fieldError(
+                                                            'latitude',
+                                                        ) ??
+                                                            fieldError(
+                                                                'longitude',
+                                                            )}
+                                                    </p>
                                                 )}
-                                                hint="5 digits if you know it, e.g. 00100."
-                                                className="vc-checkout-span-2"
-                                            >
-                                                <Input
-                                                    id="postal_code"
-                                                    name="postal_code"
-                                                    inputMode="numeric"
-                                                    autoComplete="postal-code"
-                                                    maxLength={5}
-                                                    value={
-                                                        form.data.postal_code
-                                                    }
-                                                    onChange={(event) =>
-                                                        form.setData(
-                                                            'postal_code',
-                                                            event.target.value,
-                                                        )
-                                                    }
-                                                    aria-invalid={
-                                                        fieldError(
-                                                            'postal_code',
-                                                        )
-                                                            ? true
-                                                            : undefined
-                                                    }
-                                                />
-                                            </Field>
-                                        </div>
-                                        <LocationPicker
-                                            latitude={
-                                                form.data.latitude !== ''
-                                                    ? Number(form.data.latitude)
-                                                    : null
-                                            }
-                                            longitude={
-                                                form.data.longitude !== ''
-                                                    ? Number(form.data.longitude)
-                                                    : null
-                                            }
-                                            pickupLatitude={
-                                                delivery_options
-                                                    .pickup_coordinates.latitude
-                                            }
-                                            pickupLongitude={
-                                                delivery_options
-                                                    .pickup_coordinates.longitude
-                                            }
-                                            onPick={pickOnMap}
-                                        />
-                                        {form.data.latitude !== '' &&
-                                            form.data.longitude !== '' && (
-                                                <p className="vc-map-coords">
-                                                    <Check
-                                                        aria-hidden="true"
-                                                        className="size-3.5"
-                                                    />
-                                                    Location pinned at{' '}
-                                                    {Number(
-                                                        form.data.latitude,
-                                                    ).toFixed(5)}
-                                                    ,{' '}
-                                                    {Number(
-                                                        form.data.longitude,
-                                                    ).toFixed(5)}
-                                                </p>
-                                            )}
-                                        {(fieldError('latitude') ||
-                                            fieldError('longitude')) && (
+                                            </>
+                                        )}
+
+                                        {geoError && (
                                             <p
                                                 className="vc-checkout-hint is-error"
                                                 role="alert"
                                             >
-                                                {fieldError('latitude') ??
-                                                    fieldError('longitude')}
+                                                {geoError}
                                             </p>
                                         )}
                                     </fieldset>
@@ -1584,7 +1932,7 @@ export default function Checkout({
                                                         role="radio"
                                                         aria-checked={selected}
                                                         disabled={disabled}
-                                                        className={`vc-payment-option${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}`}
+                                                        className={`vc-payment-option${selected ? 'is-selected' : ''}${disabled ? 'is-disabled' : ''}`}
                                                         onClick={() => {
                                                             if (!disabled) {
                                                                 form.setData(
@@ -1639,9 +1987,7 @@ export default function Checkout({
                                             title="Pay cash on delivery or collection"
                                             className="mt-1"
                                         >
-                                            {
-                                                payment_options.cod_instructions
-                                            }
+                                            {payment_options.cod_instructions}
                                         </Alert>
                                     )}
                                     {!isCod && (

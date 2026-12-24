@@ -29,6 +29,16 @@ class ProductController extends Controller
             abort(404);
         }
 
+        return $this->renderProduct($product, false);
+    }
+
+    public function preview(Product $product): Response
+    {
+        return $this->renderProduct($product, true);
+    }
+
+    private function renderProduct(Product $product, bool $preview): Response
+    {
         $product->load([
             'category.parent',
             'images',
@@ -39,14 +49,18 @@ class ProductController extends Controller
 
         $safeCategory = $product->category;
 
-        if ($safeCategory === null) {
+        if (! $preview && $safeCategory === null) {
             abort(404);
         }
 
-        $activeVariants = $product->variants->where('is_active', true)->values();
-        $defaultVariant = $activeVariants->first(fn (ProductVariant $variant): bool => $variant->stock > 0)
-            ?? $activeVariants->first();
-        $prices = $activeVariants->map(fn (ProductVariant $variant): float => (float) $variant->price);
+        $variants = $preview
+            ? $product->variants->values()
+            : $product->variants->where('is_active', true)->values();
+
+        $defaultVariant = $variants->first(fn (ProductVariant $variant): bool => $variant->is_active && $variant->stock > 0)
+            ?? $variants->first(fn (ProductVariant $variant): bool => $variant->is_active)
+            ?? $variants->first();
+        $prices = $variants->map(fn (ProductVariant $variant): float => (float) $variant->price);
         $minPrice = $prices->min() ?? 0.0;
         $maxPrice = $prices->max() ?? $minPrice;
 
@@ -55,11 +69,14 @@ class ProductController extends Controller
             ['label' => 'Shop', 'url' => '/shop'],
         ];
 
-        if ($safeCategory->parent !== null) {
+        if ($safeCategory?->parent !== null) {
             $breadcrumbs[] = ['label' => $safeCategory->parent->name, 'url' => $safeCategory->parent->urlPath()];
         }
 
-        $breadcrumbs[] = ['label' => $safeCategory->name, 'url' => $safeCategory->urlPath()];
+        if ($safeCategory !== null) {
+            $breadcrumbs[] = ['label' => $safeCategory->name, 'url' => $safeCategory->urlPath()];
+        }
+
         $breadcrumbs[] = ['label' => $product->name, 'url' => $product->urlPath()];
 
         $attributes = $product->attributeValues
@@ -90,6 +107,25 @@ class ProductController extends Controller
             ->values()
             ->all();
 
+        $categoryPayload = $safeCategory !== null ? [
+            'id' => $safeCategory->id,
+            'name' => $safeCategory->name,
+            'url' => $safeCategory->urlPath(),
+            'parent' => $safeCategory->parent ? [
+                'name' => $safeCategory->parent->name,
+                'url' => $safeCategory->parent->urlPath(),
+            ] : null,
+        ] : [
+            'id' => 0,
+            'name' => 'Uncategorised',
+            'url' => '/shop',
+            'parent' => null,
+        ];
+
+        $priceLabel = $variants->isEmpty()
+            ? 'No variants yet'
+            : ($maxPrice > $minPrice ? 'From '.Kes::format($minPrice) : Kes::format($minPrice));
+
         $payload = [
             'id' => $product->id,
             'name' => $product->name,
@@ -98,15 +134,7 @@ class ProductController extends Controller
             'short_description' => $product->short_description,
             'description' => $product->description,
             'is_featured' => (bool) $product->is_featured,
-            'category' => [
-                'id' => $safeCategory->id,
-                'name' => $safeCategory->name,
-                'url' => $safeCategory->urlPath(),
-                'parent' => $safeCategory->parent ? [
-                    'name' => $safeCategory->parent->name,
-                    'url' => $safeCategory->parent->urlPath(),
-                ] : null,
-            ],
+            'category' => $categoryPayload,
             'breadcrumbs' => $breadcrumbs,
             'images' => $product->images->map(fn ($image): array => $image->payload())->values()->all(),
             'attributes' => $attributes,
@@ -118,7 +146,7 @@ class ProductController extends Controller
                     'value' => $value->value,
                 ])->values()->all(),
             ])->filter(fn (array $group): bool => $group['values'] !== [])->values()->all(),
-            'variants' => $activeVariants->map(fn (ProductVariant $variant): array => [
+            'variants' => $variants->map(fn (ProductVariant $variant): array => [
                 'id' => $variant->id,
                 'name' => $variant->name,
                 'sku' => $variant->sku,
@@ -138,15 +166,25 @@ class ProductController extends Controller
                 'min' => $minPrice,
                 'max' => $maxPrice,
                 'is_range' => $maxPrice > $minPrice,
-                'label' => $maxPrice > $minPrice ? 'From '.Kes::format($minPrice) : Kes::format($minPrice),
+                'label' => $priceLabel,
             ],
-            'in_stock' => $activeVariants->contains(fn (ProductVariant $variant): bool => $variant->stock > 0),
+            'in_stock' => $variants->contains(fn (ProductVariant $variant): bool => $variant->is_active && $variant->stock > 0),
             'image' => $product->images->first()?->payload(),
         ];
 
+        $seo = CatalogueSeo::product($product, $breadcrumbs);
+
+        if ($preview) {
+            $seo['title'] = 'Preview: '.$seo['title'];
+            $seo['noindex'] = true;
+            $seo['canonical'] = route('admin.products.preview', $product);
+        }
+
         return Inertia::render('Product', [
             'product' => $payload,
-            'seo' => CatalogueSeo::product($product, $breadcrumbs),
+            'seo' => $seo,
+            'preview' => $preview,
+            'edit_url' => $preview ? route('admin.products.edit', $product) : null,
         ]);
     }
 }

@@ -30,14 +30,18 @@ class SettingsController extends Controller
             'settings' => [
                 'delivery_provider' => $delivery['provider'],
                 'flat_rate_fee' => $delivery['flat_rate_fee'],
+                'flat_rate_per_km' => $delivery['flat_rate_per_km'],
                 'flat_rate_eta_min' => $delivery['flat_rate_eta_min'],
                 'flat_rate_eta_max' => $delivery['flat_rate_eta_max'],
                 'own_driver_fee' => $delivery['own_driver_fee'],
+                'own_driver_per_km' => $delivery['own_driver_per_km'],
                 'own_driver_eta_min' => $delivery['own_driver_eta_min'],
                 'own_driver_eta_max' => $delivery['own_driver_eta_max'],
                 'pickup_name' => $pickup['name'],
                 'pickup_phone' => $pickup['phone'],
+                'pickup_building' => $pickup['building'],
                 'pickup_address' => $pickup['address'],
+                'pickup_area' => $pickup['area'],
                 'pickup_city' => $pickup['city'],
                 'pickup_latitude' => $settings->pickupLatitude(),
                 'pickup_longitude' => $settings->pickupLongitude(),
@@ -102,14 +106,18 @@ class SettingsController extends Controller
         $validated = $request->validate([
             'delivery_provider' => ['required', Rule::in(array_keys((array) config('delivery.providers', [])))],
             'flat_rate_fee' => ['required', 'integer', 'min:0', 'max:100000'],
+            'flat_rate_per_km' => ['sometimes', 'integer', 'min:0', 'max:10000'],
             'flat_rate_eta_min' => ['required', 'integer', 'min:1', 'max:600'],
             'flat_rate_eta_max' => ['required', 'integer', 'min:1', 'max:600', 'gte:flat_rate_eta_min'],
             'own_driver_fee' => ['sometimes', 'integer', 'min:0', 'max:100000'],
+            'own_driver_per_km' => ['sometimes', 'integer', 'min:0', 'max:10000'],
             'own_driver_eta_min' => ['sometimes', 'integer', 'min:1', 'max:600'],
             'own_driver_eta_max' => ['sometimes', 'integer', 'min:1', 'max:600', 'gte:own_driver_eta_min'],
             'pickup_name' => ['required', 'string', 'max:120'],
             'pickup_phone' => ['required', 'string', 'max:30'],
+            'pickup_building' => ['sometimes', 'required', 'string', 'max:160'],
             'pickup_address' => ['required', 'string', 'max:255'],
+            'pickup_area' => ['sometimes', 'required', 'string', 'max:120'],
             'pickup_city' => ['required', 'string', 'max:120'],
             'contact_email' => ['required', 'string', 'email', 'max:190'],
             'contact_location' => ['required', 'string', 'max:160'],
@@ -222,8 +230,16 @@ class SettingsController extends Controller
             'delivery.flat_rate.eta_max' => (int) $validated['flat_rate_eta_max'],
         ];
 
+        if (array_key_exists('flat_rate_per_km', $validated)) {
+            $deliveryUpdates['delivery.flat_rate.per_km'] = (int) $validated['flat_rate_per_km'];
+        }
+
         if (array_key_exists('own_driver_fee', $validated)) {
             $deliveryUpdates['delivery.own_driver.fee'] = (int) $validated['own_driver_fee'];
+        }
+
+        if (array_key_exists('own_driver_per_km', $validated)) {
+            $deliveryUpdates['delivery.own_driver.per_km'] = (int) $validated['own_driver_per_km'];
         }
 
         if (array_key_exists('own_driver_eta_min', $validated)) {
@@ -245,6 +261,14 @@ class SettingsController extends Controller
             'contact.hours' => $validated['contact_hours'],
             'contact.whatsapp' => $validated['contact_whatsapp'] ?? null,
         ]);
+
+        if (array_key_exists('pickup_building', $validated)) {
+            $settings->set('pickup.building', trim((string) $validated['pickup_building']));
+        }
+
+        if (array_key_exists('pickup_area', $validated)) {
+            $settings->set('pickup.area', trim((string) $validated['pickup_area']));
+        }
 
         if ($publicKey !== null) {
             $settings->set('payments.paystack.public_key', $publicKey !== '' ? $publicKey : null);

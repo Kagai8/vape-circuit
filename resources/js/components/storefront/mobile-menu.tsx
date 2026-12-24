@@ -29,7 +29,7 @@ export function MobileMenu({
     onOpenChange,
     navItems,
     user,
-    shopHref = '/#shop',
+    shopHref = '/shop',
 }: MobileMenuProps) {
     const cart = usePage<SharedPageProps>().props.cart;
     const cartCount = cart?.count ?? 0;

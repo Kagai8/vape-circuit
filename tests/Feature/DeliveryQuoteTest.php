@@ -417,6 +417,10 @@ class DeliveryQuoteTest extends TestCase
                 ->component('admin/settings/index')
                 ->where('settings.delivery_provider', 'flat_rate')
                 ->where('settings.flat_rate_fee', 300)
+                ->where('settings.flat_rate_per_km', 50)
+                ->where('settings.own_driver_per_km', 50)
+                ->where('settings.pickup_building', '')
+                ->where('settings.pickup_area', '')
                 ->where('settings.flat_rate_eta_min', 30)
                 ->where('settings.flat_rate_eta_max', 60)
                 ->where('uber.configured', false));
@@ -447,6 +451,137 @@ class DeliveryQuoteTest extends TestCase
 
         $quote = $service->quote($this->address());
         $this->assertSame(350.0, $quote->fee);
+    }
+
+    public function test_flat_rate_provider_adds_a_distance_charge_when_coordinates_are_known(): void
+    {
+        $handled = app(DeliveryQuoteService::class)->quote(new DeliveryQuoteRequest(
+            line1: '12 Waiyaki Way',
+            area: 'Westlands',
+            city: 'Nairobi',
+            postalCode: '00100',
+            latitude: -1.2570,
+            longitude: 36.8065,
+        ));
+
+        $this->assertSame(355.6, $handled->fee);
+        $this->assertNotNull($handled->distanceKm);
+        $this->assertSame(1.1, round($handled->distanceKm, 1));
+        $this->assertSame(1.1, $handled->toArray()['distance_km']);
+
+        $withoutCoordinates = app(DeliveryQuoteService::class)->quote($this->address());
+        $this->assertSame(300.0, $withoutCoordinates->fee);
+        $this->assertNull($withoutCoordinates->distanceKm);
+        $this->assertNull($withoutCoordinates->toArray()['distance_km']);
+    }
+
+    public function test_own_driver_provider_adds_the_distance_charge_and_respects_per_km_settings(): void
+    {
+        $settings = app(StoreSettings::class);
+        $settings->setMany([
+            'delivery.provider' => 'own_driver',
+            'delivery.own_driver.fee' => 250,
+            'delivery.own_driver.per_km' => 40,
+        ]);
+
+        $quote = app(DeliveryQuoteService::class)->quote(new DeliveryQuoteRequest(
+            line1: '12 Waiyaki Way',
+            area: 'Westlands',
+            city: 'Nairobi',
+            latitude: -1.2570,
+            longitude: 36.8065,
+        ));
+
+        $this->assertSame('own_driver', $quote->provider);
+        $this->assertSame(294.48, $quote->fee);
+        $this->assertSame(1.1, $quote->toArray()['distance_km']);
+    }
+
+    public function test_pickup_formatted_address_does_not_repeat_area_already_in_address(): void
+    {
+        app(StoreSettings::class)->setMany([
+            'pickup.building' => 'Bihi Towers',
+            'pickup.address' => 'Westlands Road, Westlands',
+            'pickup.area' => 'Westlands',
+            'pickup.city' => 'Nairobi',
+        ]);
+
+        $this->assertSame(
+            'Bihi Towers, Westlands Road, Westlands, Nairobi',
+            app(StoreSettings::class)->pickupFormattedAddress(),
+        );
+    }
+
+    public function test_admin_can_save_pickup_building_area_coordinates_and_distance_rates(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+
+        $this->actingAs($admin)
+            ->put('/admin/settings', $this->settingsPayload([
+                'flat_rate_per_km' => 65,
+                'own_driver_fee' => 250,
+                'own_driver_per_km' => 40,
+                'own_driver_eta_min' => 20,
+                'own_driver_eta_max' => 45,
+                'pickup_building' => 'Bihi Towers',
+                'pickup_address' => 'Moi Avenue',
+                'pickup_area' => 'Westlands',
+                'pickup_latitude' => -1.267,
+                'pickup_longitude' => 36.8065,
+            ]))
+            ->assertRedirect()
+            ->assertSessionHas('success', 'Settings saved.');
+
+        $settings = app(StoreSettings::class);
+        $delivery = $settings->delivery();
+        $pickup = $settings->pickup();
+
+        $this->assertSame(65, $delivery['flat_rate_per_km']);
+        $this->assertSame(40, $delivery['own_driver_per_km']);
+        $this->assertSame('Bihi Towers', $pickup['building']);
+        $this->assertSame('Westlands', $pickup['area']);
+        $this->assertSame('Bihi Towers, Moi Avenue, Westlands, Nairobi', $settings->pickupFormattedAddress());
+        $this->assertSame(-1.267, $settings->pickupLatitude());
+        $this->assertSame(36.8065, $settings->pickupLongitude());
+
+        $this->actingAs($admin)
+            ->get('/admin/settings')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/settings/index')
+                ->where('settings.flat_rate_per_km', 65)
+                ->where('settings.own_driver_per_km', 40)
+                ->where('settings.pickup_building', 'Bihi Towers')
+                ->where('settings.pickup_area', 'Westlands')
+                ->where('settings.pickup_latitude', -1.267)
+                ->where('settings.pickup_longitude', 36.8065));
+    }
+
+    public function test_admin_settings_validate_distance_rates_and_pickup_building_area(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+
+        $this->actingAs($admin)
+            ->from('/admin/settings')
+            ->put('/admin/settings', $this->settingsPayload([
+                'flat_rate_per_km' => -1,
+                'own_driver_per_km' => 'fast',
+                'pickup_building' => '',
+                'pickup_area' => '',
+            ]))
+            ->assertRedirect('/admin/settings')
+            ->assertSessionHasErrors([
+                'flat_rate_per_km',
+                'own_driver_per_km',
+                'pickup_building',
+                'pickup_area',
+            ]);
+
+        $this->assertDatabaseCount('settings', 0);
     }
 
     /**
@@ -486,16 +621,20 @@ class DeliveryQuoteTest extends TestCase
         $this->assertSame([
             'provider' => 'flat_rate',
             'flat_rate_fee' => 300,
+            'flat_rate_per_km' => 50,
             'flat_rate_eta_min' => 30,
             'flat_rate_eta_max' => 60,
             'own_driver_fee' => 300,
+            'own_driver_per_km' => 50,
             'own_driver_eta_min' => 20,
             'own_driver_eta_max' => 45,
         ], $settings->delivery());
         $this->assertSame([
             'name' => 'Vape Circuit Store',
             'phone' => '+254711223344',
+            'building' => '',
             'address' => 'Westlands Road, Westlands',
+            'area' => '',
             'city' => 'Nairobi',
         ], $settings->pickup());
         $this->assertSame('orders@vapecircuit.co.ke', $settings->contact()['email']);

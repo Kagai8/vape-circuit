@@ -27,7 +27,7 @@
                     @php($pickup = $order->delivery_quote['pickup'] ?? ($order->delivery_address['store'] ?? []))
                     <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#6d737e;">Pickup at</p>
                     <p style="margin:0 0 2px;font-weight:700;">{{ $pickup['name'] ?? 'Vape Circuit' }}</p>
-                    <p style="margin:0 0 2px;">{{ trim(($pickup['address'] ?? '').(($pickup['address'] ?? '') !== '' && ($pickup['city'] ?? '') !== '' ? ', ' : '').($pickup['city'] ?? '')) }}</p>
+                    <p style="margin:0 0 2px;">{{ $order->delivery_address['formatted'] ?? implode(', ', array_filter([$pickup['building'] ?? '', $pickup['address'] ?? '', $pickup['area'] ?? '', $pickup['city'] ?? ''])) }}</p>
                     @if (! empty($pickup['phone']))
                         <p style="margin:0 0 2px;color:#4a5566;">{{ $pickup['phone'] }}</p>
                     @endif

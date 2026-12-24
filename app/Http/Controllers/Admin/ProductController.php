@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ProductSaveRequest;
 use App\Services\Audit\AuditLogger;
+use App\Services\Catalogue\ImagePipeline;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\Product;
@@ -34,8 +35,9 @@ class ProductController extends Controller
         $stock = is_string($stock) && in_array($stock, ['low', 'out'], true) ? $stock : null;
 
         $query = Product::query()
-            ->with(['category.parent', 'images'])
+            ->with(['category.parent', 'images', 'variants' => fn ($variants) => $variants->orderBy('id')])
             ->withCount('variants')
+            ->withExists('orderItems as has_orders')
             ->withMin('variants as min_price', 'price')
             ->withMax('variants as max_price', 'price')
             ->withSum('variants as total_stock', 'stock')
@@ -88,6 +90,9 @@ class ProductController extends Controller
                 'name' => $product->name,
                 'slug' => $product->slug,
                 'url' => $product->urlPath(),
+                'preview_url' => route('admin.products.preview', $product),
+                'short_description' => $product->short_description,
+                'description' => $product->description,
                 'status' => $product->status,
                 'is_featured' => (bool) $product->is_featured,
                 'category' => $category ? [
@@ -96,6 +101,15 @@ class ProductController extends Controller
                 ] : null,
                 'price_label' => $max > $min ? Kes::format($min).' – '.Kes::format($max) : Kes::format($min),
                 'variants_count' => (int) $product->variants_count,
+                'variants' => $product->variants->map(fn (ProductVariant $variant): array => [
+                    'id' => $variant->id,
+                    'name' => $variant->name,
+                    'sku' => $variant->sku,
+                    'price_label' => Kes::format($variant->price),
+                    'stock' => (int) $variant->stock,
+                    'is_active' => (bool) $variant->is_active,
+                ])->values()->all(),
+                'has_orders' => (bool) $product->has_orders,
                 'total_stock' => (int) ($product->total_stock ?? 0),
                 'has_low_stock' => (bool) $product->has_low_stock,
                 'has_out_of_stock' => (bool) $product->has_out_of_stock,
@@ -241,6 +255,49 @@ class ProductController extends Controller
         return redirect()
             ->route('admin.products.index')
             ->with('success', "Product “{$product->name}” saved.");
+    }
+
+    public function destroy(
+        Request $request,
+        Product $product,
+        AuditLogger $audit,
+        ImagePipeline $images,
+    ): RedirectResponse {
+        if ($product->variants()->where('stock', '>', 0)->exists()) {
+            throw ValidationException::withMessages([
+                'product' => 'This product still has stock. Set every variant’s stock to 0 before deleting it, or switch it to Draft to hide it from the shop.',
+            ]);
+        }
+
+        if ($product->orderItems()->exists()) {
+            throw ValidationException::withMessages([
+                'product' => 'This product is linked to existing orders, so it can’t be deleted. Switch it to Draft instead to hide it from the shop.',
+            ]);
+        }
+
+        $name = $product->name;
+        $slug = $product->slug;
+        $productId = $product->id;
+        $variantCount = $product->variants()->count();
+        $imageFiles = $product->images()->get(['path', 'original_path'])
+            ->map(fn ($image): array => [$image->path, $image->original_path])
+            ->all();
+
+        DB::transaction(fn () => $product->delete());
+
+        foreach ($imageFiles as [$path, $originalPath]) {
+            $images->delete($path, $originalPath);
+        }
+
+        $audit->record($request, 'product.deleted', "Deleted product “{$name}”", null, [
+            'product_id' => $productId,
+            'slug' => $slug,
+            'variants' => $variantCount,
+        ]);
+
+        return redirect()
+            ->route('admin.products.index')
+            ->with('success', "Product “{$name}” deleted.");
     }
 
     private function persist(Product $product, ProductSaveRequest $request): Product

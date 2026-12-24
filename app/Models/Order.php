@@ -41,6 +41,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'cancelled_at',
     'refunded_at',
     'courier_name',
+    'courier_type',
+    'courier_cost',
     'tracking_reference',
     'dispatched_at',
     'delivered_at',
@@ -60,6 +62,10 @@ class Order extends Model
     public const PAYMENT_CARD = 'card';
 
     public const PAYMENT_COD = 'cod';
+
+    public const COURIER_OWN_DRIVER = 'own_driver';
+
+    public const COURIER_EXTERNAL = 'external';
 
     public const STATUS_PENDING_PAYMENT = 'pending_payment';
 
@@ -85,6 +91,7 @@ class Order extends Model
             'subtotal' => 'decimal:2',
             'delivery_fee' => 'decimal:2',
             'total' => 'decimal:2',
+            'courier_cost' => 'decimal:2',
             'delivery_eta_min' => 'integer',
             'delivery_eta_max' => 'integer',
             'delivery_quote_expires_at' => 'datetime',
@@ -268,6 +275,31 @@ class Order extends Model
             self::STATUS_REFUNDED => 'Refunded',
             default => ucfirst(str_replace('_', ' ', $status)),
         };
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function courierTypeOptions(): array
+    {
+        return [
+            self::COURIER_OWN_DRIVER => 'Own driver',
+            self::COURIER_EXTERNAL => 'External courier',
+        ];
+    }
+
+    public static function courierTypeLabelFor(?string $type): ?string
+    {
+        if ($type === null || $type === '') {
+            return null;
+        }
+
+        return self::courierTypeOptions()[$type] ?? ucfirst(str_replace('_', ' ', $type));
+    }
+
+    public function courierTypeLabel(): ?string
+    {
+        return self::courierTypeLabelFor($this->courier_type);
     }
 
     public static function statusOptions(): array

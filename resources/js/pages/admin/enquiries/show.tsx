@@ -285,18 +285,27 @@ export default function EnquiryShow({
                                             placeholder="Write your reply…"
                                         />
                                     </Field>
-                                    <div>
-                                        <Button
-                                            type="submit"
-                                            disabled={replyForm.processing}
-                                        >
-                                            {replyForm.processing ? (
-                                                <Spinner />
-                                            ) : (
-                                                <Send aria-hidden="true" />
-                                            )}
-                                            Send reply
-                                        </Button>
+                                    <div className="grid gap-2">
+                                        <div>
+                                            <Button
+                                                type="submit"
+                                                disabled={replyForm.processing}
+                                            >
+                                                {replyForm.processing ? (
+                                                    <Spinner />
+                                                ) : (
+                                                    <Send aria-hidden="true" />
+                                                )}
+                                                Send reply
+                                            </Button>
+                                        </div>
+                                        <p className="text-xs leading-relaxed text-muted">
+                                            Replies can land in the customer’s
+                                            Spam or Junk folder. If they say
+                                            it didn’t arrive, ask them to check
+                                            there and mark Vape Circuit as
+                                            “Not spam”.
+                                        </p>
                                     </div>
                                 </form>
                             </CardContent>

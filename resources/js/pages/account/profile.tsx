@@ -124,8 +124,8 @@ export default function Profile({ profile }: ProfilePageProps) {
                                 error={profileForm.errors.email}
                                 hint={
                                     emailChanged
-                                        ? 'You will need to confirm this new address before continuing.'
-                                        : 'Used for sign-in, order updates and receipts.'
+                                        ? 'You will need to confirm this new address before continuing. Check the new inbox’s Spam or Junk folder for the confirmation email.'
+                                        : 'Used for sign-in, order updates and receipts. If an email seems missing, check Spam or Junk and mark Vape Circuit as “Not spam”.'
                                 }
                                 required
                             >

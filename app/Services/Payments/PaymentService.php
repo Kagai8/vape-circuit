@@ -495,6 +495,16 @@ class PaymentService
                     $attributes['courier_name'] = Str::limit($courier, 120, '');
                 }
 
+                $courierType = trim((string) ($extra['courier_type'] ?? ''));
+
+                if (in_array($courierType, [Order::COURIER_OWN_DRIVER, Order::COURIER_EXTERNAL], true)) {
+                    $attributes['courier_type'] = $courierType;
+                }
+
+                if (array_key_exists('courier_cost', $extra) && $extra['courier_cost'] !== null && $extra['courier_cost'] !== '') {
+                    $attributes['courier_cost'] = round(max(0, (float) $extra['courier_cost']), 2);
+                }
+
                 $tracking = trim((string) ($extra['tracking_reference'] ?? ''));
 
                 if ($tracking !== '') {

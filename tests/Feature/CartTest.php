@@ -46,7 +46,8 @@ class CartTest extends TestCase
 
         $this->post('/cart', ['variant_id' => $variant->id, 'quantity' => 2])
             ->assertRedirect()
-            ->assertSessionHas('success', 'Added to cart.');
+            ->assertSessionHas('success', "{$variant->product->name} added to your cart.")
+            ->assertSessionHas('flash_detail', 'Menthol 20mg · KES 2,500 · Qty 2');
 
         $cart = Cart::query()->firstOrFail();
         $this->assertNotNull($cart->guest_token);

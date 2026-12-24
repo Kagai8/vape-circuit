@@ -217,7 +217,11 @@ final class CatalogueSeo
         $pickup = $settings->pickup();
         $address = array_filter([
             '@type' => 'PostalAddress',
-            'streetAddress' => trim($pickup['address']) !== '' ? trim($pickup['address']) : null,
+            'streetAddress' => implode(', ', array_filter([
+                trim($pickup['building']),
+                trim($pickup['address']),
+                trim($pickup['area']),
+            ], static fn (string $part): bool => $part !== '')) ?: null,
             'addressLocality' => trim($pickup['city']) !== '' ? trim($pickup['city']) : 'Nairobi',
             'addressCountry' => 'KE',
         ], fn ($value) => $value !== null && $value !== '');

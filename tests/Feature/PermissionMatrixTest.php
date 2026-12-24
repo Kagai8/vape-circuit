@@ -207,6 +207,8 @@ class PermissionMatrixTest extends TestCase
             ['POST', '/admin/categories', true, true],
             ['POST', '/admin/attributes', true, true],
             ['POST', "/admin/variants/{$this->variant->id}/stock", true, true],
+            ['POST', '/admin/customers/bulk/sms', true, true],
+            ['POST', '/admin/customers/bulk/email', true, true],
             ['POST', "{$orderUrl}/notes", true, true],
             ['PATCH', "{$orderUrl}/status", true, true],
             ['POST', "{$orderUrl}/refund", true, true],

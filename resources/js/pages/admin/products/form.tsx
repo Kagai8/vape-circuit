@@ -1741,13 +1741,17 @@ export default function ProductForm({
                                         {product !== null && (
                                             <Button
                                                 asChild
-                                                variant="ghost"
+                                                variant="outline"
                                                 size="sm"
                                                 className="flex-1"
                                             >
-                                                <Link href={product.url}>
-                                                    View on storefront
-                                                </Link>
+                                                <a
+                                                    href={`/admin/products/${product.id}/preview`}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                >
+                                                    Preview on website
+                                                </a>
                                             </Button>
                                         )}
                                     </div>
@@ -1764,6 +1768,7 @@ export default function ProductForm({
                             product={product}
                             movements={stock_movements}
                         />
+                        <DangerZone product={product} />
                     </>
                 )}
             </div>
@@ -2319,6 +2324,93 @@ function StockManager({
                         </Table>
                     </div>
                 )}
+            </CardContent>
+        </Card>
+    );
+}
+
+
+function DangerZone({ product }: { product: ProductPayload }) {
+    const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
+    const totalStock = product.variants.reduce(
+        (sum, variant) => sum + variant.stock,
+        0,
+    );
+
+    const deleteProduct = async () => {
+        if (deleting || totalStock > 0) {
+            return;
+        }
+
+        const confirmed = await confirmAction({
+            title: 'Delete this product?',
+            description: `Delete “${product.name}”? Its variants and images will be removed permanently. This cannot be undone.`,
+            confirmLabel: 'Delete product',
+        });
+
+        if (!confirmed) {
+            return;
+        }
+
+        setDeleteError(null);
+        setDeleting(true);
+        router.delete(`/admin/products/${product.id}`, {
+            preserveScroll: true,
+            onError: (errors) =>
+                setDeleteError(
+                    errors.product ??
+                        Object.values(errors)[0] ??
+                        'Could not delete this product.',
+                ),
+            onFinish: () => setDeleting(false),
+        });
+    };
+
+    return (
+        <Card className="border-danger-200">
+            <CardHeader>
+                <CardTitle>Danger zone</CardTitle>
+                <CardDescription>
+                    Deleting a product removes it, its variants and its images
+                    permanently.
+                </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+                {totalStock > 0 ? (
+                    <Alert variant="warning" title="This product still has stock">
+                        It currently has {totalStock} unit
+                        {totalStock === 1 ? '' : 's'} in stock. Set every
+                        variant’s stock to 0 before deleting it, or switch it to
+                        Draft to hide it from the shop.
+                    </Alert>
+                ) : (
+                    <p className="text-sm leading-relaxed text-muted">
+                        Products that are linked to existing orders can’t be
+                        deleted. If that happens, switch the product to Draft
+                        instead to hide it from the shop while keeping its
+                        history.
+                    </p>
+                )}
+
+                {deleteError && (
+                    <Alert variant="danger" title="Product not deleted">
+                        {deleteError}
+                    </Alert>
+                )}
+
+                <div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="border-danger-200 text-danger-700 hover:bg-danger-50 hover:text-danger-700"
+                        disabled={deleting || totalStock > 0}
+                        onClick={deleteProduct}
+                    >
+                        <Trash2 aria-hidden="true" />
+                        {deleting ? 'Deleting…' : 'Delete product'}
+                    </Button>
+                </div>
             </CardContent>
         </Card>
     );

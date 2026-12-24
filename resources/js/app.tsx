@@ -56,7 +56,7 @@ function AppToaster() {
     );
 }
 
-const flashKinds: Array<keyof FlashMessages> = [
+const flashKinds: Array<'success' | 'error' | 'warning' | 'info'> = [
     'success',
     'error',
     'warning',
@@ -68,11 +68,19 @@ function announceFlash(flash?: FlashMessages | null) {
         return;
     }
 
+    const detail =
+        typeof flash.detail === 'string' && flash.detail.length > 0
+            ? flash.detail
+            : undefined;
+
     for (const kind of flashKinds) {
         const message = flash[kind];
 
         if (typeof message === 'string' && message.length > 0) {
-            toast[kind](message);
+            toast[kind](
+                message,
+                detail ? { description: detail, duration: 4500 } : undefined,
+            );
         }
     }
 }
@@ -102,6 +110,10 @@ createInertiaApp({
                 seo?: { title?: string };
             };
             configureAnalytics(pageProps.storefront?.analytics);
+
+            if ((page.props as { preview?: boolean }).preview === true) {
+                return;
+            }
 
             const seoTitle = pageProps.seo?.title;
             if (typeof seoTitle === 'string' && seoTitle.length > 0) {
